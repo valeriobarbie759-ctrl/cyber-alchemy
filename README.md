@@ -4,7 +4,40 @@
 
 「都到碗里来」是「赛博炼丹」工作流中的浏览器采集插件：从 B 站、抖音、小红书收集字幕、图文与评论，配合本地 SenseVoice 转写并归档到 Obsidian，帮你完成学习前的备料阶段。
 
-## 选择文件
+## 配套清单与资源占用
+
+| 组件 | 是否必需 | 说明与大概体积 |
+| --- | --- | --- |
+| Chrome / Edge 浏览器扩展 | **必需** | 约 1 MB；仅有扩展也可采集网页字幕、评论并导出文件 |
+| `uv` | 本机转写需要 | Python 环境管理器（几十 MB），安装脚本可自动安装 |
+| `ffmpeg` | 本机转写需要 | 音频提取工具（约 100–200 MB），安装脚本可尝试通过 `winget` 安装 |
+| Python 3.13 + 依赖 | 本机转写需要 | `sherpa-onnx`、`numpy`、`requests`（约 300–500 MB，由 `uv` 隔离安装在 `.venv`） |
+| SenseVoice-Small (INT8) 模型 | 本机转写需要 | 约 230 MB（运行期从 `k2-fsa/sherpa-onnx` 官方 Releases 按需下载） |
+| Obsidian | 可选 | 用于打开归档后的资料库并“服丹”写笔记 |
+
+- **磁盘总计**：仅用扩展约 **1 MB**；完整本机转写约 **0.8–1.5 GB**。
+- **内存建议**：8 GB 及以上（本地转写时峰值约 **0.5–1.5 GB**）。
+
+## 一键安装（Windows · 推荐）
+
+在 PowerShell 中粘贴下面一行命令并回车，会自动下载 `v3.0.0` 完整包、检查并补齐 `uv` / `ffmpeg` / Python 3.13 依赖 / SenseVoice 模型：
+
+```powershell
+irm https://raw.githubusercontent.com/valeriobarbie759-ctrl/cyber-alchemy/main/install.ps1 | iex
+```
+
+> 浏览器安全规则不允许静默安装未上架的本地扩展，所以脚本最后会打开扩展目录，引导你点一下「加载已解压的扩展程序」，复制 32 位 ID 完成绑定即可。
+
+### 或者直接复制给 AI Agent 帮你装
+
+```text
+请帮我在 Windows 上安装开源项目 https://github.com/valeriobarbie759-ctrl/cyber-alchemy （v3.0.0）：
+1. 下载或运行 install.ps1（默认安装到 %USERPROFILE%\CyberAlchemy）；
+2. 检查 uv、ffmpeg、Python 3.13 .venv（sherpa-onnx / numpy / requests）和 SenseVoice-Small 模型是否齐全，缺的自动补齐；
+3. 提醒我手动在 Chrome/Edge「加载已解压的扩展程序」选择「浏览器扩展」目录，拿到 32 位 ID 后帮我运行本机服务的 register_host.ps1。
+```
+
+## 手动选择文件
 
 - 日常使用完整发布包。解压到固定位置，只将「浏览器扩展」加载到 Chrome 或 Edge。
 - 仅扩展包解压后，直接选择能看到 manifest.json 的目录。仅有扩展时，可用网页采集和文件导出。Obsidian 和本机自动启动依赖额外安装的本机服务。
