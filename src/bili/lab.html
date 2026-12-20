@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>B 站分 P 字幕测试</title>
+<style>
+body{margin:8vh auto;padding:0 5%;max-width:720px;font:15px/1.7 system-ui;color:#23334a;background:#f6f8fb}
+form,section{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}
+input,select,button{font:inherit;border:1px solid #cdd8e5;background:white;padding:8px 13px;border-radius:9px;min-width:0}
+input,#part{flex:1 1 260px}select{max-width:100%}button{cursor:pointer;color:#174891}form button{color:white;background:#2259bb}
+button:disabled{opacity:.45;cursor:default}pre{padding:22px;max-height:38vh;overflow:auto;white-space:pre-wrap;background:white;border-radius:12px}
+p{color:#536781}strong{color:#18548a}
+</style>
+<main><h1>B 站分 P 字幕测试</h1>
+<p>直接读取播放器字幕。仅点击核对时启动本地转写，不写入归档。</p>
+<form><input id="bv" aria-label="BV 号或视频链接" required placeholder="粘贴 BV 号或带 p 参数的视频链接"><button id="load">读取字幕</button></form>
+<section><select id="part" aria-label="分 P" disabled></select><button id="next" disabled>下一 P</button><select id="lang" aria-label="语言" disabled></select></section>
+<strong role="status" id="result">等待读取</strong>
+<section><button id="txt" disabled>下载 TXT</button><button id="srt" disabled>下载 SRT</button><button id="verify" disabled>用本地音频转写核对</button></section>
+<div id="report" role="status"></div><details id="diff" hidden><summary>逐段对照</summary><pre id="segments"></pre></details>
+<pre id="preview">字幕预览</pre></main><script type="module" src="lab.js"></script></html>

@@ -1,0 +1,26 @@
+# Python / virtual environments
+.venv/
+__pycache__/
+*.py[cod]
+
+# Downloaded models and runtime logs
+local_asr/models/
+local_asr/*.log
+*.tar.bz2
+
+# Local machine native messaging registration
+local_asr/com.doudaowanli.local.json
+local_asr/com.subbatch.sensevoice.json
+
+# Generated build artifacts
+src/images/logo/*.png
+src/bili/subtitles.js
+
+# User data / Obsidian vaults / backups
+.obsidian/
+都到碗里来资料库/
+*.sqlite
+*.db
+*.bak
+.DS_Store
+Thumbs.db

@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>都到碗里来</title>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- 本地转写状态 -->
+    <header class="topbar">
+      <div class="brand">
+        <img src="images/logo/logo-32.png" alt="Logo" class="logo" />
+        <span class="brand-name">都到碗里来</span>
+        <span id="versionBadge" class="ver-badge">v3.0.0</span>
+      </div>
+      <div class="status-pills">
+        <button id="asrStatusPill" class="pill pill-muted" title="点击检测本地 SenseVoice 转写服务状态">
+          <span class="dot"></span><span id="asrStatusText">转写服务</span>
+        </button>
+      </div>
+    </header>
+    <details id="diagBox">
+      <summary id="diagTitle" aria-live="polite">接口与识别诊断</summary>
+      <div class="diagBody">
+        <p>异常不阻止其他任务。若重复出现格式异常，请复制报告给维护者。记录仅保存在本机，更新版本后重置。</p>
+        <pre id="diagLog"></pre>
+        <button type="button" class="btn btn-sm btn-soft" id="diagCopy">复制报告</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="diagClear">清除记录</button>
+        <button type="button" class="btn btn-sm btn-soft" id="checkVault">检查归档连接</button>
+        <a href="bili/lab.html" target="_blank" rel="noopener">B 站分 P 字幕测试</a>
+        <button id="cookieClearBtn" class="btn btn-sm btn-ghost">清除旧版保存的凭据</button>
+        <div id="vaultState" role="status"></div>
+      </div>
+    </details>
+
+    <!-- 极简模式切换：字幕/图文 vs 评论区 -->
+    <nav class="tab-bar">
+      <button id="tabMainBtn" class="tab-btn active" type="button">字幕 / 图文</button>
+      <button id="tabCommentBtn" class="tab-btn" type="button">评论区 <span id="commentTabCount" class="count-badge hidden">0</span></button>
+    </nav>
+
+    <div id="mainTabView" class="tab-view">
+    <!-- 单行紧凑添加栏：类型 + 输入框 + 读当前页 + 添加 -->
+    <section class="card add-card">
+      <div class="sourceHead"><strong>添加作品</strong><span>支持 B 站、抖音、小红书</span></div>
+      <div class="row">
+        <select id="urlTypeSelect" class="select type-select" title="自动识别平台与类型">
+          <option value="auto" selected>自动</option>
+          <option value="video">B站视频</option>
+          <option value="user">B站主页</option>
+          <option value="favorite">B站收藏</option>
+          <option value="collection">B站合集</option>
+          <option value="selection">B站分P</option>
+          <option value="search">B站搜索</option>
+          <option value="history">B站历史</option>
+          <option value="douyin_video">抖音视频</option>
+          <option value="douyin_list">抖音主页</option>
+          <option value="xhs_video">小红书视频</option>
+          <option value="xhs_list">小红书主页</option>
+        </select>
+        <input id="urlInput" type="text" class="input grow" placeholder="粘贴链接或 BV 号" />
+        <button id="getPageUrlBtn" class="btn btn-sm btn-soft" title="读取当前标签页网址并自动识别类型">当前页</button>
+        <button id="addBtn" class="btn btn-sm btn-primary">添加</button>
+      </div>
+      <div class="hint" role="status" id="sourceNote"></div>
+    </section>
+
+    <!-- 主操作条 -->
+    <section class="action-strip">
+      <button id="batchGetSubtitleBtn" class="btn btn-success grow">批量获取字幕</button>
+      <button title="按列表逐个转写，缺少媒体链接时会打开临时静音标签，必要时短暂切换前台。跳过图文与已完成作品。" id="transcribeAudioBtn" class="btn btn-outline">批量转写<span id="noSubBadge" class="count-badge hidden">0</span></button>
+      <button id="clearTableBtn" class="btn btn-ghost">清空</button>
+    </section>
+
+    <!-- 进度条（仅运行中显示） -->
+    <div id="progressWrap" class="progress-wrap hidden">
+      <div class="progress-bar"><div id="progressFill" class="progress-fill" style="width:0%"></div></div>
+      <div class="row"><div id="progressText" class="progress-text grow">准备中...</div><button type="button" id="stopQueue" class="btn btn-sm btn-outline hidden" title="当前转写完成后停止">停止队列</button></div>
+    </div>
+
+    <!-- 视频列表（占据主要视觉空间） -->
+    <section class="card table-card">
+      <div class="table-meta">
+        <span>共 <strong id="totalCount">0</strong> 项 · 已就绪 <strong id="doneCount">0</strong> 个</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:28px">#</th>
+              <th>标题</th>
+              <th style="width:72px">UP主</th>
+              <th style="width:74px">日期</th>
+              <th style="width:66px">状态</th>
+              <th style="width:60px">语言</th>
+              <th style="width:52px">操作</th>
+            </tr>
+          </thead>
+          <tbody id="videoTableBody">
+            <tr><td colspan="7" class="empty-cell">暂无视频，点击「当前页」或粘贴链接添加</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 紧凑导出区 -->
+    <section class="card export-card">
+      <details class="prefs"><summary>导出设置 · 格式、命名与排序</summary>
+      <div class="grid-2">
+        <label class="field">
+          <span>导出格式</span>
+          <select id="formatSelect" class="select">
+            <option value="txt" selected>TXT 纯文本</option>
+            <option value="srt">SRT 字幕</option>
+            <option value="md">Markdown</option>
+            <option value="doc">Word (.doc)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>导出方式</span>
+          <select id="exportModeSelect" class="select">
+            <option value="single" selected>单个文件（免解压）</option>
+            <option value="zip">ZIP 压缩包</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="grid-2">
+        <label class="field">
+          <span>命名格式</span>
+          <select id="fileNameSelect" class="select">
+            <option value="author-date-title" selected>作者—日期—标题</option>
+            <option value="author-title-date">作者—标题—日期</option>
+            <option value="title-author-date">标题—作者—日期</option>
+            <option value="date-title">日期—标题</option>
+            <option value="title-date">标题—日期</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>排序方式</span>
+          <select id="sortOrderSelect" class="select">
+            <option value="author-date-asc" selected>UP主+时间 正序(旧→新)</option>
+            <option value="author-date-desc">UP主+时间 倒序(新→旧)</option>
+            <option value="table">按表格当前顺序</option>
+          </select>
+        </label>
+      </div>
+
+      <details class="more-opts">
+        <summary>更多选项（保存目录 / 附加信息头）</summary>
+        <div class="more-opts-body">
+          <label class="field">
+            <span>下载子目录（留空则直接存入“下载”）</span>
+            <input id="subFolderInput" type="text" class="input" value="B站字幕" />
+          </label>
+          <div class="checks">
+            <label><input type="checkbox" class="meta-cb" value="title" /> 标题</label>
+            <label><input type="checkbox" class="meta-cb" value="author" /> UP主</label>
+            <label><input type="checkbox" class="meta-cb" value="publishDate" /> 日期</label>
+            <label><input type="checkbox" class="meta-cb" value="link" /> 链接</label>
+            <label><input type="checkbox" class="meta-cb" value="tags" /> 标签</label>
+            <label><input type="checkbox" class="meta-cb" value="description" /> 简介</label>
+
+          </div>
+        </div>
+      </details>
+
+      <div class="preview">预览：<code id="filenamePreview">B站字幕/【UP主】—【2026-01-21】—视频标题.txt</code></div>
+      </details>
+      <div class="row archiveOptions">
+        <label><input type="checkbox" id="includeCommentsCb" /> 归档前自动采集评论</label>
+        <select id="bundleLimit" class="select" title="每个作品的自动采集目标，含主楼和回复">
+          <option value="0">全部可见</option><option value="200">约 200 条</option><option value="500">约 500 条</option><option value="1000">约 1000 条</option>
+        </select>
+        <button type="button" id="cancelBundle" class="btn btn-sm btn-outline hidden">停止</button>
+      </div>
+      <div class="hint hidden" id="bundleHint">先加载主楼，再展开和翻页。简介随作品保存，纯 @ 不导出。</div>
+
+      <div class="row"><button id="exportTableBtn" class="btn btn-primary btn-lg grow">导出字幕</button><button type="button" class="btn btn-lg grow vault" id="archiveList" title="保存字幕或图文、简介，勾选后自动采集对应评论">归档到 Obsidian</button></div>
+      <div class="hint archiveMsg" role="status" id="archiveListMsg"></div>
+    </section>
+    </div>
+
+    <!-- 独立评论区视图：实时同步监听 + 自动滚动展开 + 表情/图片筛选 + 点击单下 + 独立导出 -->
+    <div id="commentTabView" class="tab-view hidden">
+      <section class="card cmt-ctrl-card">
+        <div class="row">
+          <button id="cmtPin" type="button" draggable="false" aria-pressed="false" title="拖到评论上定位，或单击进入点选模式">📍 定位</button>
+          <span id="cmtPinHint" class="hint" role="status">拖到网页评论上松手，或单击后点选</span>
+        </div>
+        <div class="row">
+          <button id="cmtSyncBtn" class="btn btn-sm btn-success grow">● 实时监听中（你滑我收）</button>
+          <button id="cmtAutoBtn" class="btn btn-sm btn-primary">自动加载</button>
+          <button id="cmtStopBtn" class="btn btn-sm btn-outline hidden">停止</button>
+          <button id="cmtClearBtn" class="btn btn-sm btn-ghost">清空</button>
+        </div>
+        <div class="row space-between">
+          <div class="filter-pills">
+            <button class="fpill active" data-filter="all">全部</button>
+            <button class="fpill" data-filter="images">含图</button>
+            <button class="fpill" data-filter="text">纯字</button>
+            <button id="cmtTopBtn" class="fpill" title="置顶">↑顶</button>
+            <button id="cmtBotBtn" class="fpill" title="置底">↓底</button>
+          </div>
+          <select id="cmtLimitSelect" class="select cmt-limit" title="自动加载上限（手动滑不受限制）">
+            <option value="200">自动≤200</option>
+            <option value="500">自动≤500</option>
+            <option value="1000">自动≤1000</option>
+            <option value="0" selected>无上限</option>
+          </select>
+        </div>
+
+        <div id="cmtStatusText" class="hint">已收集 0 条</div>
+        <div class="auditBar"><span id="cmtExcluded" class="hint"></span><button type="button" id="auditBtn" class="btn btn-sm btn-soft">查漏补缺</button></div>
+        <details id="auditPanel" hidden><summary id="auditSummary">核对详情</summary>
+          <div id="auditList"></div>
+          <button type="button" id="repairAll" class="btn btn-sm btn-primary">补抓全部待查楼层</button>
+        </details>
+      </section>
+
+      <section class="card cmt-list-card">
+        <div id="cmtList" class="cmt-list">
+          <div class="empty-cell">切到抖音 / 小红书 / B站评论区并下滑，或点「自动加载」，这里会实时同步显示</div>
+        </div>
+      </section>
+
+      <section class="card cmt-export-card">
+        <details class="prefs"><summary>评论导出设置 · 格式与图片</summary>
+        <div class="grid-2">
+          <select id="cmtFormatSelect" class="select">
+            <option value="txt" selected>TXT 纯文本</option>
+            <option value="md">Markdown（Obsidian）</option>
+            <option value="json">JSON 结构化</option>
+          </select>
+          <select id="cmtImgModeSelect" class="select" title="导出时是否下载评论图片">
+            <option value="picked" selected>下载：仅勾选图</option>
+            <option value="all">下载：全部图片</option>
+            <option value="none">下载：纯文字(无图)</option>
+          </select>
+        </div>
+        <div class="row space-between">
+          <label class="cmt-opt-cb"><input type="checkbox" id="cmtSaveEmojisCb" /> 另存小表情图标</label>
+          <span class="hint">已勾图 <strong id="cmtPickedCount">0</strong> 张</span>
+        </div>
+        </details>
+        <div class="row"><button id="cmtExportBtn" class="btn btn-primary btn-lg grow">导出评论区</button><button type="button" class="btn btn-lg grow vault" id="archiveCurrent" title="归档当前评论快照及同作品的已就绪字幕，图片遵循上方选项">归档到 Obsidian</button></div>
+      <div class="hint archiveMsg" role="status" id="archiveCurrentMsg"></div>
+      </section>
+    </div>
+
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script src="jszip.min.js"></script>
+  <script src="diagnostics.js"></script>
+  <script src="batch-media.js"></script>
+  <script src="comment-rows.js"></script>
+  <script type="module" src="script.js"></script>
+  <script src="comments.js"></script>
+  <script src="archive.js"></script>
+</body>
+</html>

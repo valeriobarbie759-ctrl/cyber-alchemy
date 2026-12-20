@@ -1,0 +1,58 @@
+{
+  "manifest_version": 3,
+  "name": "都到碗里来 · 字幕、图文与评论归档",
+  "version": "3.0.0",
+  "description": "收集 B 站、抖音、小红书的字幕、图文与评论。支持本地 SenseVoice 转写、评论查漏补缺和 Obsidian 归档。",
+  "icons": {
+    "16": "images/logo/logo-16.png",
+    "32": "images/logo/logo-32.png",
+    "48": "images/logo/logo-48.png",
+    "128": "images/logo/logo-128.png"
+  },
+  "action": {
+    "default_icon": {
+      "16": "images/logo/logo-16.png",
+      "32": "images/logo/logo-32.png",
+      "48": "images/logo/logo-48.png",
+      "128": "images/logo/logo-128.png"
+    }
+  },
+  "permissions": [
+    "sidePanel",
+    "activeTab",
+    "tabs",
+    "storage",
+    "scripting",
+    "cookies",
+    "downloads",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "https://api.bilibili.com/*",
+    "https://www.bilibili.com/*",
+    "https://i0.hdslb.com/*",
+    "https://i1.hdslb.com/*",
+    "https://i2.hdslb.com/*",
+    "https://aisubtitle.hdslb.com/*",
+    "https://*.bilivideo.com/*",
+    "https://*.bilibili.com/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "https://*.douyin.com/*",
+    "https://*.douyinvod.com/*",
+    "https://*.iesdouyin.com/*",
+    "https://*.xiaohongshu.com/*",
+    "https://*.xhscdn.com/*",
+    "https://*.xhslink.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'"
+  }
+}
