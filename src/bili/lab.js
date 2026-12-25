@@ -59,22 +59,14 @@ lang.onchange=()=>run(2)
 for(const fmt of ["txt","srt"])el(fmt).onclick=async()=>{
   const data=output
   if(!data)return
-  const url=URL.createObjectURL(new Blob([data[fmt]],{type:"text/plain;charset=utf-8"}))
   try{
-    const filename=data.filename+"."+fmt
-    const download=await chrome.downloads.download({url,filename:"B站字幕/"+filename,conflictAction:"uniquify"})
-    const check=async()=>{
-      const [item]=await chrome.downloads.search({id:download})
-      if(item?.state==="in_progress")return setTimeout(check,500)
-      if(data===output)el("result").textContent=item?.state==="complete"?"已保存 "+filename:"下载中断"
-      URL.revokeObjectURL(url)
-    }
-    await check()
-  }catch{
-    URL.revokeObjectURL(url)
-    if(data===output)el("result").textContent="下载失败，请检查下载设置"
+    const saved=await BowlDownloads.download(new Blob([data[fmt]],{type:"text/plain;charset=utf-8"}),"B站字幕/"+data.filename+"."+fmt)
+    if(data===output)el("result").textContent="已保存 "+saved
+  }catch(e){
+    if(data===output)el("result").textContent=e.message||"下载失败"
   }
 }
+import "../downloads.js"
 import {compare} from "./compare.js"
 let busy=false
 const pct=n=>(100*n).toFixed(1)+"%"

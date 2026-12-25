@@ -151,14 +151,14 @@ def download_audio(urls, cookie: str, dest_path: Path, platform: str = "bilibili
 def convert_to_wav16k(src: Path, dst: Path):
     log("  [2/3] 正在用 ffmpeg 转为 16kHz 单声道 WAV...")
     cmd = ["ffmpeg", "-y", "-i", str(src), "-vn", "-ac", "1", "-ar", "16000", "-f", "wav", str(dst)]
-    proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
     if proc.returncode != 0:
         err = proc.stderr.decode("utf-8", errors="ignore")[-250:]
         raise RuntimeError(f"ffmpeg 转码失败: {err}")
     log(f"  [2/3] 转码完成：{dst.stat().st_size / 1024 / 1024:.2f} MB")
 
 
-def transcribe_wav(wav_path: Path):
+def transcribe_wav(wav_path: Path, report=None):
     recognizer = get_recognizer()
     with wave.open(str(wav_path), "rb") as wf:
         sample_rate = wf.getframerate()
@@ -177,10 +177,14 @@ def transcribe_wav(wav_path: Path):
         end = min(len(samples), start + chunk_size)
         seg = samples[start:end]
         if len(seg) < sample_rate // 4:
+            if report:
+                report(seg_i,total_chunks,end/sample_rate,total_sec)
             continue
         stream = recognizer.create_stream()
         stream.accept_waveform(sample_rate, seg)
         recognizer.decode_stream(stream)
+        if report:
+            report(seg_i,total_chunks,end/sample_rate,total_sec)
         text = stream.result.text.strip()
         if seg_i == 1 or seg_i == total_chunks or seg_i % 4 == 0:
             log(f"    进度: {seg_i}/{total_chunks} 段")
@@ -221,7 +225,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            self._send_json(200, {"ok": True, "model": "sense-voice-small-int8", "threads": CPU_THREADS})
+            self._send_json(200, {"ok": True, "model": "sense-voice-small-int8", "threads": CPU_THREADS, "streamProgress": True})
         else:
             self._send_json(404, {"ok": False, "message": "not found"})
 
@@ -249,6 +253,21 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(400, {"success": False, "message": "缺少媒体 URL"})
             return
 
+        streaming = payload.get("streamProgress") is True
+        if streaming:
+            self.send_response(200)
+            self.send_header("Content-Type","application/x-ndjson; charset=utf-8")
+            self.send_header("Access-Control-Allow-Origin","*")
+            self.send_header("Connection","close")
+            self.end_headers()
+
+        def emit(obj):
+            self.wfile.write((json.dumps(obj,ensure_ascii=False)+"\n").encode())
+            self.wfile.flush()
+
+        def report(done,total,seconds,duration):
+            emit(dict(step="asr",done=done,total=total,seconds=seconds,duration=duration))
+
         t0 = time.time()
         log(f"收到转写请求: [{platform}] {bvid}")
         try:
@@ -256,14 +275,22 @@ class Handler(BaseHTTPRequestHandler):
                 tmp_dir = Path(tmp)
                 media_path = tmp_dir / "media.bin"
                 wav_path = tmp_dir / "audio_16k.wav"
+                if streaming:
+                    emit(dict(step="download"))
                 download_audio(audio_urls, cookie, media_path, platform=platform)
+                if streaming:
+                    emit(dict(step="convert"))
                 convert_to_wav16k(media_path, wav_path)
-                result = transcribe_wav(wav_path)
+                result = transcribe_wav(wav_path,report if streaming else None)
                 log(f"转写完成: [{platform}] {bvid}（共 {len(result['chunks'])} 段，总耗时 {time.time() - t0:.1f}s）")
-                self._send_json(200, result)
+                emit(result) if streaming else self._send_json(200, result)
         except Exception as e:
             log(f"转写失败: [{platform}] {bvid} -> {e}")
-            self._send_json(500, {"success": False, "message": str(e)})
+            error = {"success": False, "message": str(e)}
+            if streaming:
+                emit(error)
+            else:
+                self._send_json(500, error)
 
     def log_message(self, format, *args):
         pass

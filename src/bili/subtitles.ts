@@ -28,7 +28,7 @@ export function target(input:string) {
 }
 async function json(url:string, api:boolean):Promise<unknown> {
   try {
-    const r=await fetch(url,{credentials:api?"include":"omit",redirect:"error",signal:AbortSignal.timeout(12000)})
+    const r=await fetch(url,{cache:api?"no-store":"default",credentials:api?"include":"omit",redirect:"error",signal:AbortSignal.timeout(12000)})
     if([401,403,412,429].includes(r.status)) denied()
     if(!r.ok) fail("请求失败 HTTP "+r.status)
     return await r.json()
@@ -57,7 +57,7 @@ export async function parts(input:string) {
     if(new Set(list.map(p=>p[key])).size!==list.length)fail("分 P 信息重复")
   if(!list.some(p=>p.page===page)) fail("作品中找不到 P"+page)
   const owner=object(v.owner??{})
-  return {list,page,title:String(v.title||bv),description:String(v.desc||""),author:String(owner.name||""),mid:Number(owner.mid)||0,publishDate:Number(v.pubdate)||0}
+  return {list,page,replyTotal:Number((v.stat as Record<string,unknown> | undefined)?.reply)||0,cover:String(v.pic||""),title:String(v.title||bv),description:String(v.desc||""),author:String(owner.name||""),mid:Number(owner.mid)||0,publishDate:Number(v.pubdate)||0}
 }
 export async function tracks(part:Part):Promise<Track[]> {
   // Do not fall back to player/v2. It returned unrelated tracks even with a matching CID.

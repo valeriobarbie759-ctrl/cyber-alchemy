@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>弹幕对照 · 都到碗里来</title>
+<style>
+:root{--paper:#faf9f5;--ink:#183330;--dim:#576864;--rule:#d7ded8;--teal:#04685e;--tint:#e4f0ea;--note:#92501e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.65 "Microsoft YaHei UI","PingFang SC",sans-serif}
+main{width:min(100% - 44px,960px);margin:auto;padding-bottom:72px}
+header,.tools,form,.head,.controls,.brand,footer{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header,footer{justify-content:space-between;padding:22px 0;border-bottom:1px solid var(--rule)}
+.brand{font-weight:700;letter-spacing:.05em}.brand span{font-weight:400;color:var(--dim);padding-left:10px;border-left:1px solid var(--rule)}
+svg{width:33px;height:33px;color:var(--teal)}
+button,select,input{border:1px solid #c6d1cb;border-radius:6px;font:inherit;color:inherit;background:transparent;padding:7px 12px;max-width:100%}
+button,select,summary{cursor:pointer}button:hover,select:hover{background:var(--tint)}
+.primary{background:var(--teal);border-color:var(--teal);color:white}.primary:hover{background:#03564e}
+:focus-visible{outline:3px solid #c47129;outline-offset:3px}
+section{padding:42px 0 22px}p,h1{margin:0}h1{font:700 clamp(26px,4vw,37px)/1.4 "Songti SC",SimSun,serif;margin:9px 0;overflow-wrap:anywhere}
+#source,#stats,.hint,footer{font-size:13px;color:var(--dim);overflow-wrap:anywhere}
+#source{color:var(--teal);letter-spacing:.025em}
+.tools,.controls,form{font-size:14px}.controls{border-block:1px solid var(--rule);padding:13px 0}
+input{min-width:0;background:#fff}#search{flex:1;min-width:126px}#track{max-width:245px}
+form{margin:12px 0}#note{flex:1;min-width:160px}
+#status{color:var(--note);font-size:14px}#status:not(:empty){padding:8px 0}
+#list>details,#list>div{border-bottom:1px solid var(--rule)}
+summary::-webkit-details-marker{display:none}
+summary{list-style:none}summary:hover{background:#f0f3ee}
+.head{display:grid;grid-template-columns:115px minmax(0,1fr) auto;gap:16px;min-height:71px;padding:12px 5px}
+time{font:14px/1.6 Consolas,monospace;color:var(--teal);font-variant-numeric:tabular-nums}
+.cue .words{font-size:18px;line-height:1.7}.words{overflow-wrap:anywhere;white-space:pre-line}
+.label{font-size:13px;color:var(--teal)}summary .label:after{content:" ＋"}details[open]>summary .label:after{content:" －"}
+.gap .words,.overlap .words,.plain .words{color:var(--dim);font-size:14px}
+.gap .head,.overlap .head{min-height:48px;background:#f1f0e9}
+.entries{margin:0 0 16px 136px;padding-left:17px;border-left:2px solid #a8c5b6}
+.entry{display:grid;grid-template-columns:97px 72px minmax(0,1fr);gap:7px;padding:6px 0;font-size:15px;overflow-wrap:anywhere}
+.entry time,.entry b{color:var(--dim);font-size:13px;font-weight:400}.mine,.mine b,.mine time{color:var(--note)}
+#page{display:flex;align-items:center;justify-content:center;gap:18px;padding:13px}
+[hidden]{display:none!important}button:disabled{opacity:.4;cursor:default}
+#help{padding:14px 0;font-size:13px;color:var(--dim)}#help summary{color:var(--teal)}
+#help p{margin:8px 0}#list>p{padding:20px 0}
+@media(max-width:650px){main{width:calc(100% - 28px)}section{padding:23px 0 16px}header{gap:14px}.tools{gap:5px}
+button,select,input{font-size:13px;padding:7px 9px}.head{grid-template-columns:1fr auto;gap:3px;padding:11px 4px}
+.words{grid-row:2;grid-column:1/-1}.cue .words{font-size:16px}.entries{margin-left:4px;padding-left:10px}
+.entry{grid-template-columns:95px 1fr;gap:3px}.entry span{grid-column:1/-1}#search{flex-basis:100%}}
+</style>
+</head>
+<body><main>
+<header>
+<div class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M2 16h32a16 14 0 0 1-32 0M11 30h14v3H11z" fill="currentColor"/><path fill="#c17b34" d="m6 6 6-3 4 8-6 3z"/><path fill="currentColor" d="M20 2h11v8h-5l-3 4v-4h-3z"/></svg>都到碗里来<span>弹幕对照</span></div>
+<div class="tools"><button id="open">打开 JSON</button><button id="srt">添加字幕</button><button id="save" class="primary">导出 Markdown</button></div>
+<input hidden type="file" id="file" accept=".json"><input hidden type="file" id="sub" accept=".srt">
+</header>
+<section><p id="source"></p><h1 id="title"></h1><p id="stats"></p></section>
+<div class="controls">
+<select id="track" aria-label="字幕版本"></select>
+<input id="search" type="search" placeholder="搜索字幕、弹幕或批注" aria-label="搜索字幕、弹幕或批注">
+<button id="expand">展开本页</button><button id="write">写批注</button>
+</div>
+<form id="noteForm" hidden>
+<input id="time" required size="13" placeholder="00:03.500" aria-label="播放时间">
+<input id="note" required maxlength="4000" placeholder="记下这一刻的想法" aria-label="个人批注">
+<button class="primary">添加</button></form>
+<p id="status" role="status"></p>
+<div id="list"></div>
+<div id="page" hidden><button id="prev">上一页</button><span id="number"></span><button id="next">下一页</button></div>
+<details id="help"><summary>导入格式与数据保存</summary>
+<p>只在本机处理。打开自有 JSON 需要 workId、mediaVersion 和 comments 数组。每条弹幕有字符串 id、整数毫秒 atMs 和正文 text。可先保存示例数据查看格式。</p>
+<p>同一作品可添加多个 UTF-8 SRT 字幕版本。普通 SRT 缺少可靠的作品编号，导入前请确认分 P 和剪辑一致。重叠时间列出候选句，空档单列。时间相同不意味着弹幕在回应这句话。</p>
+<p>批注按播放位置保存。导出 Markdown 会包含当前字幕版本的全部内容。保存 JSON 可保留所有版本、其他来源和原始条目，供以后重新打开。关闭前请保存。</p>
+</details>
+<footer><span id="foot">离线阅读 · 所有时间均为播放位置</span><button id="json">保存数据 JSON</button></footer>
+</main>
+<script src="timeline.js"></script>
+<script src="timeline-sample.js"></script>
+<script src="timeline-ui.js"></script>
+</body></html>

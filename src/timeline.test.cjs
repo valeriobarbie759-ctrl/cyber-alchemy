@@ -1,0 +1,38 @@
+const assert=require("node:assert/strict")
+const T=require("./timeline.js")
+const data=require("../弹幕时间轴验收样例.json")
+const snapshot=structuredClone(data)
+for(const track of ["original","revised",""]){
+  const view=T.align(data,track)
+  const events=view.rows.flatMap(r=>r.events)
+  assert.equal(view.stats.comments,7)
+  assert.equal(view.stats.duplicates,1)
+  assert.equal(view.stats.other,2)
+  assert.equal(events.length,8)
+  if(track)assert.deepEqual(view.labels,data.cases.map(c=>c.expected[track]))
+  else assert.deepEqual(events.map(e=>e.atMs),[1000,3199,3200,3200,3500,5000,7650,9000])
+  const note=view.rows.find(r=>r.events.some(e=>e.note))
+  assert.equal(note.index,track==="original"?2:track==="revised"?1:undefined)
+  const md=T.markdown(view)
+  assert.equal(md.match(/蓝色鞋带$/gm).length,1)
+  assert.equal(md.match(/侧面！/g).length,2)
+  assert.match(md,/00:03\.500　\*\*我的批注\*\*/)
+  assert.doesNotMatch(md,/另一个分 P|重新剪辑版/)
+  if(track==="original")assert.match(md,/候选 第 3 句、第 4 句/)
+}
+assert.deepEqual(data,snapshot)
+const srt="\uFEFF1\r\n00:00:01,000 --> 00:00:03,200\r\nA\r\nB\r\n\r\n2\r\n01:01:01.123 --> 01:01:02.234\r\nC"
+assert.deepEqual(T.parseSrt(srt),[[1000,3200,"A\nB"],[3661123,3662234,"C"]])
+assert.equal(T.clock(T.parseTime("01:01:01.123")),"01:01:01.123")
+for(const input of ["", "00:00:04,000 --> 00:00:02,000\nA", "00:60:01,000 --> 00:61:00,000\nA"])assert.throws(()=>T.parseSrt(input))
+assert.throws(()=>T.align({...data,comments:[{text:"不全",atMs:-1}]}))
+assert.throws(()=>T.align({...data,comments:[data.cases[0],{...data.cases[0],text:"冲突"}]}),/冲突/)
+const messy={...data,comments:[{text:"\n![[私人文件]]\n<script>",id:"安全",atMs:7}],notes:[]}
+assert.doesNotMatch(T.markdown(T.align(messy)),/!\[\[|<script>/)
+const big={...data,tracks:{s:Array.from({length:3600},(_,i)=>[i*1000,i*1000+1000,"字幕"])},
+  comments:Array.from({length:50000},(_,i)=>({text:"弹幕",id:String(i),atMs:i*72}))}
+const full=T.align(big)
+assert.equal(full.stats.comments,50000)
+assert.equal(full.stats.gaps,0)
+assert.equal(full.rows.length,3600)
+console.log("弹幕原版和重切、重复与来源隔离、时间边界、批注、SRT 与五万条数据通过")

@@ -20,7 +20,7 @@
 
 ## 一键安装（Windows · 推荐）
 
-在 PowerShell 中粘贴下面一行命令并回车，会自动下载 `v3.0.0` 完整包、检查并补齐 `uv` / `ffmpeg` / Python 3.13 依赖 / SenseVoice 模型：
+在 PowerShell 中粘贴下面一行命令并回车，会自动下载 `v3.7.1` 完整包、检查并补齐 `uv` / `ffmpeg` / Python 3.13 依赖 / SenseVoice 模型：
 
 ```powershell
 irm https://raw.githubusercontent.com/valeriobarbie759-ctrl/cyber-alchemy/main/install.ps1 | iex
@@ -31,7 +31,7 @@ irm https://raw.githubusercontent.com/valeriobarbie759-ctrl/cyber-alchemy/main/i
 ### 或者直接复制给 AI Agent 帮你装
 
 ```text
-请帮我在 Windows 上安装开源项目 https://github.com/valeriobarbie759-ctrl/cyber-alchemy （v3.0.0）：
+请帮我在 Windows 上安装开源项目 https://github.com/valeriobarbie759-ctrl/cyber-alchemy （v3.7.1）：
 1. 下载或运行 install.ps1（默认安装到 %USERPROFILE%\CyberAlchemy）；
 2. 检查 uv、ffmpeg、Python 3.13 .venv（sherpa-onnx / numpy / requests）和 SenseVoice-Small 模型是否齐全，缺的自动补齐；
 3. 提醒我手动在 Chrome/Edge「加载已解压的扩展程序」选择「浏览器扩展」目录，拿到 32 位 ID 后帮我运行本机服务的 register_host.ps1。
@@ -57,9 +57,17 @@ irm https://raw.githubusercontent.com/valeriobarbie759-ctrl/cyber-alchemy/main/i
 - 评论页可拖图钉定位。自动加载先加载主楼，再展开和翻页。「查漏补缺」核对已经读取的楼层，可定位、单独补抓或一次补抓所有待查楼层。B 站优先读取网页标注的条数和页码，抖音和小红书主要检查仍可展开的回复。未加载的主楼、已删除或受限的内容无法保证找回。原始计数包含纯 @，导出和归档过滤纯 @。
 - 导出设置可展开调整。勾选归档前自动采集评论后，批量归档会尝试刷新就绪作品的评论。保存字幕、简介、正文、评论和选定图片，不保存视频本体。关闭面板或重新加载扩展前请保存未导出的数据。
 
+## v3.7.1 主要新增功能
+
+- **B 站弹幕对照与离线阅读页**：收集 B 站作品时可勾选「B站弹幕」，按 BV / 分 P / CID 存档 Markdown 与同名 JSON；附带离线阅读页 `弹幕对照.html`，支持按时间轴对照字幕与弹幕、搜索与写批注。
+- **作品首页（Obsidian Bases）与近期讨论**：生成 `00 首页.base` 卡片/清单视图，区分「首存」与「后补」；「动态/讨论摘要.md」自动汇总最近新增评论，保留「我的笔记.md」手写内容。
+- **评论趋势与增量同步**：支持定时/手动检测全库评论变化、展开试采、静音页补采并追加到 `讨论更新.md`（扩展新增 `alarms` 权限）。
+- **本机任务看板与桌面置顶**：独立的 Python 后台进程按顺序转写、保存媒体与归档，支持任务取消/重试、桌面看板右上角置顶图钉；同一作品多次收集按编号/内容安全复用与版本化。
+- **「保留视频」可选**：默认关闭，开启后在有 `ffmpeg` / `ffprobe` 与硬链接支持时保存完整音视频到资料库旁的媒体库。
+
 ## 开发与发布
 
-在开发源码包根目录使用 Node.js 24 运行 node build.cjs。构建会生成图标、转换 TypeScript、运行前端回归测试，并将结果写入工作区同级的「都到碗里来-发布」和「都到碗里来-上传包」。版本来自 src/manifest.template.json，每次发布需递增。安装好依赖后用 Python 3.13 运行 local_asr/test_archive.py 检查临时库写入。构建仅收录列出的文件，不含模型、运行日志、浏览器数据、实际注册信息或笔记。
+在开发源码根目录使用 Node.js 24 运行 `node build.cjs`。构建会生成图标、转换 TypeScript、生成离线弹幕阅读器，运行 12 个前端回归测试，并将结果写入工作区同级的发布与上传包目录。Python 单元测试命令：`python -B -m unittest discover -s local_asr -v`（共 7 个测试模块）。
 
 ## 第三方依赖与许可
 

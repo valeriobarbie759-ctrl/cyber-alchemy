@@ -27,7 +27,7 @@ export function parse(raw){
 }
 function item(info,p){
   return {...p,title:info.title+(info.list.length>1?" - P"+p.page+" "+p.title:""),
-    description:info.description,author:info.author,mid:info.mid,publishDate:info.publishDate}
+    replyTotal:info.replyTotal,cover:info.cover,description:info.description,author:info.author,mid:info.mid,publishDate:info.publishDate}
 }
 export async function resolve(v){
   if(v.part)return v.part

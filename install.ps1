@@ -2,13 +2,13 @@
 .SYNOPSIS
   赛博炼丹 · 「都到碗里来」Windows 一键安装与配套检查脚本
 .DESCRIPTION
-  自动下载最新 v3.0.0 完整发布包，检查并按需安装 uv / ffmpeg，
+  自动下载最新 v3.7.1 完整发布包，检查并按需安装 uv / ffmpeg，
   初始化 Python 3.13 虚拟环境与依赖（sherpa-onnx / numpy / requests），
   并引导完成浏览器扩展加载与本机服务注册。
 #>
 param(
   [string]$InstallDir = (Join-Path $env:USERPROFILE "CyberAlchemy"),
-  [string]$Version = "v3.0.0",
+  [string]$Version = "v3.7.1",
   [switch]$SkipModelCheck
 )
 

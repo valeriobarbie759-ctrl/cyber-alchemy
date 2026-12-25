@@ -13,9 +13,10 @@
       <div class="brand">
         <img src="images/logo/logo-32.png" alt="Logo" class="logo" />
         <span class="brand-name">都到碗里来</span>
-        <span id="versionBadge" class="ver-badge">v3.0.0</span>
+        <span id="versionBadge" class="ver-badge">v3.7.1</span>
       </div>
       <div class="status-pills">
+        <button type="button" class="pill" id="biliLogin" aria-live="polite" title="点击检查当前浏览器的 B 站登录状态">B站 · 检测中</button>
         <button id="asrStatusPill" class="pill pill-muted" title="点击检测本地 SenseVoice 转写服务状态">
           <span class="dot"></span><span id="asrStatusText">转写服务</span>
         </button>
@@ -30,6 +31,7 @@
         <button type="button" class="btn btn-sm btn-ghost" id="diagClear">清除记录</button>
         <button type="button" class="btn btn-sm btn-soft" id="checkVault">检查归档连接</button>
         <a href="bili/lab.html" target="_blank" rel="noopener">B 站分 P 字幕测试</a>
+        <div id="biliAccount" role="status"></div>
         <button id="cookieClearBtn" class="btn btn-sm btn-ghost">清除旧版保存的凭据</button>
         <div id="vaultState" role="status"></div>
       </div>
@@ -39,7 +41,46 @@
     <nav class="tab-bar">
       <button id="tabMainBtn" class="tab-btn active" type="button">字幕 / 图文</button>
       <button id="tabCommentBtn" class="tab-btn" type="button">评论区 <span id="commentTabCount" class="count-badge hidden">0</span></button>
+      <button id="tabBoardBtn" class="tab-btn" type="button">任务看板 <span id="taskCount" class="count-badge hidden"></span></button>
     </nav>
+    <section class="tab-view hidden" id="boardView">
+      <div class="row"><strong class="grow">电脑任务</strong>
+        <button class="btn btn-outline btn-sm" id="openHome">作品首页</button>
+        <button class="btn btn-outline btn-sm" id="openDesktop">打开桌面看板</button>
+        <button class="btn btn-ghost btn-sm" id="refreshBoard">刷新</button>
+      </div>
+      <a href="timeline.html" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="text-decoration:none;flex:none">弹幕对照 · 离线阅读 ↗</a>
+      <details id="discussionTools">
+        <summary>Obsidian · 更新旧作品入口</summary>
+        <p class="hint">为旧作品加入近期讨论，重建讨论摘要。先备份再更新可识别的模板，保留自定义首页和手写笔记。请先保存正在编辑的作品。</p>
+        <button class="btn btn-sm btn-outline" id="upgradeDiscussion">备份并更新</button>
+        <span class="hint" id="upgradeResult" role="status"></span>
+      </details>
+      <details id="pulse">
+        <summary>评论趋势 <span id="pulseSummary">检测已归档作品</span></summary>
+        <div class="row">
+          <button class="btn btn-sm btn-primary grow" id="pulseCheck">一键检测</button>
+          <button class="btn btn-sm btn-outline" id="pulseTrial" title="仅读取本窗口已打开的作品，不写入资料库">试读打开页</button>
+          <button class="btn btn-sm btn-ghost" id="pulseStop" hidden>停止</button>
+        </div>
+        <div class="row">
+          <select aria-label="定时检测" id="pulseHours">
+            <option value="0">仅手动检测</option><option value="24">每天检测</option>
+            <option value="6">每 6 小时</option><option value="12">每 12 小时</option><option value="72">每 3 天</option>
+          </select>
+          <select aria-label="累计净增阈值" id="pulseThreshold">
+            <option value="5">净增 5 条</option><option value="10" selected>净增 10 条</option>
+            <option value="20">净增 20 条</option><option value="50">净增 50 条</option><option value="100">净增 100 条</option>
+          </select>
+        </div>
+        <label><input type="checkbox" id="pulseAuto" disabled> 定时检测达标后，自动补入「讨论更新」</label>
+        <div class="hint">检测全库，必要时会开静音临时页。浏览器运行时定时执行。净增按平台总数计算，补入只追加首次读到的文字。</div>
+        <div id="pulseStatus" role="status"></div>
+        <div id="pulseList"></div>
+      </details>
+      <div class="hint" role="status" id="boardStatus">正在连接本机…</div>
+      <div id="boardJobs"></div>
+    </section>
 
     <div id="mainTabView" class="tab-view">
     <!-- 单行紧凑添加栏：类型 + 输入框 + 读当前页 + 添加 -->
@@ -107,7 +148,7 @@
 
     <!-- 紧凑导出区 -->
     <section class="card export-card">
-      <details class="prefs"><summary>导出设置 · 格式、命名与排序</summary>
+      <details class="prefs"><summary>单独导出文案 · 格式与命名</summary>
       <div class="grid-2">
         <label class="field">
           <span>导出格式</span>
@@ -149,10 +190,10 @@
       </div>
 
       <details class="more-opts">
-        <summary>更多选项（保存目录 / 附加信息头）</summary>
+        <summary>保存位置与文案开头的信息</summary>
         <div class="more-opts-body">
           <label class="field">
-            <span>下载子目录（留空则直接存入“下载”）</span>
+            <span>下载目录下的子文件夹（可留空）</span>
             <input id="subFolderInput" type="text" class="input" value="B站字幕" />
           </label>
           <div class="checks">
@@ -160,7 +201,6 @@
             <label><input type="checkbox" class="meta-cb" value="author" /> UP主</label>
             <label><input type="checkbox" class="meta-cb" value="publishDate" /> 日期</label>
             <label><input type="checkbox" class="meta-cb" value="link" /> 链接</label>
-            <label><input type="checkbox" class="meta-cb" value="tags" /> 标签</label>
             <label><input type="checkbox" class="meta-cb" value="description" /> 简介</label>
 
           </div>
@@ -169,16 +209,18 @@
 
       <div class="preview">预览：<code id="filenamePreview">B站字幕/【UP主】—【2026-01-21】—视频标题.txt</code></div>
       </details>
+      <div class="bundleHeader"><strong>收集作品</strong><span>Obsidian · 文案、简介与封面</span></div>
+      <select id="archiveScope" class="select hidden" aria-label="归档范围"></select>
       <div class="row archiveOptions">
-        <label><input type="checkbox" id="includeCommentsCb" /> 归档前自动采集评论</label>
-        <select id="bundleLimit" class="select" title="每个作品的自动采集目标，含主楼和回复">
+        <label><input type="checkbox" id="includeCommentsCb" checked /> 采集评论</label>
+        <select id="bundleLimit" class="select" title="含主楼和回复，图片按评论区设置">
           <option value="0">全部可见</option><option value="200">约 200 条</option><option value="500">约 500 条</option><option value="1000">约 1000 条</option>
         </select>
-        <button type="button" id="cancelBundle" class="btn btn-sm btn-outline hidden">停止</button>
+        <label title="只收集 B 站当前分 P 可读取的弹幕快照，无法保证包含历史全部弹幕"><input type="checkbox" id="includeDanmaku" checked /> B站弹幕</label>
+        <label title="尝试保存可取得的完整视频，库外存放"><input type="checkbox" id="saveVideo" /> 保留视频</label>
       </div>
-      <div class="hint hidden" id="bundleHint">先加载主楼，再展开和翻页。简介随作品保存，纯 @ 不导出。</div>
-
-      <div class="row"><button id="exportTableBtn" class="btn btn-primary btn-lg grow">导出字幕</button><button type="button" class="btn btn-lg grow vault" id="archiveList" title="保存字幕或图文、简介，勾选后自动采集对应评论">归档到 Obsidian</button></div>
+      <div class="hint" id="bundleHint">采集时请保持侧栏打开。必要时会显示静音临时页，电脑接手后可关闭侧栏。</div>
+      <div class="row workActions"><button id="exportTableBtn" class="btn btn-outline btn-lg">仅导出文案</button><button type="button" class="btn btn-lg grow vault" id="archiveList">收集并炼丹</button><button type="button" id="cancelBundle" class="btn btn-sm btn-outline hidden">停止</button></div>
       <div class="hint archiveMsg" role="status" id="archiveListMsg"></div>
     </section>
     </div>
@@ -245,7 +287,7 @@
           <span class="hint">已勾图 <strong id="cmtPickedCount">0</strong> 张</span>
         </div>
         </details>
-        <div class="row"><button id="cmtExportBtn" class="btn btn-primary btn-lg grow">导出评论区</button><button type="button" class="btn btn-lg grow vault" id="archiveCurrent" title="归档当前评论快照及同作品的已就绪字幕，图片遵循上方选项">归档到 Obsidian</button></div>
+        <div class="row"><button id="cmtExportBtn" class="btn btn-primary btn-lg grow">导出评论区</button><button type="button" class="btn btn-lg grow vault" id="archiveCurrent" title="归档当前评论快照及同作品的已就绪字幕，图片遵循上方选项">收集评论到 Obsidian</button></div>
       <div class="hint archiveMsg" role="status" id="archiveCurrentMsg"></div>
       </section>
     </div>
@@ -253,12 +295,16 @@
     <div id="toast" class="toast hidden"></div>
   </div>
 
+  <script src="downloads.js"></script>
   <script src="jszip.min.js"></script>
   <script src="diagnostics.js"></script>
   <script src="batch-media.js"></script>
   <script src="comment-rows.js"></script>
   <script type="module" src="script.js"></script>
+  <script src="comment-scan.js"></script>
   <script src="comments.js"></script>
+  <script src="board.js"></script>
+  <script src="pulse-panel.js"></script>
   <script src="archive.js"></script>
 </body>
 </html>

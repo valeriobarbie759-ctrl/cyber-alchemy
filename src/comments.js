@@ -98,28 +98,9 @@
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
 
-  function downloadUrl(url, filename) {
-    return new Promise((resolve, reject) => {
-      const safe = String(filename || "comment_file")
-        .replace(/\\/g, "/")
-        .replace(/^\/+/, "")
-        .replace(/[：:*?"<>|]/g, "_");
-      chrome.downloads.download({ url, filename: safe, conflictAction: "uniquify", saveAs: false }, (id) => {
-        if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
-        else resolve(id);
-      });
-    });
-  }
-
-  async function downloadText(text, filename, mime = "text/plain;charset=utf-8") {
-    const blob = new Blob([text], { type: mime });
-    const dataUrl = await new Promise((resolve, reject) => {
-      const r = new FileReader();
-      r.onload = () => resolve(String(r.result || ""));
-      r.onerror = () => reject(new Error("编码失败"));
-      r.readAsDataURL(blob);
-    });
-    return downloadUrl(dataUrl, filename);
+  const downloadUrl=BowlDownloads.download;
+  function downloadText(text,filename,mime){
+    return downloadUrl(new Blob([text],{type:mime}),filename);
   }
 
   function updateStats() {
@@ -525,570 +506,7 @@
     if (syncOn && !commentTabView.classList.contains("hidden")) tickSync(false);
   });
 
-  async function scrapeActiveComments(plan = null, target = null) {
-    const tab = target || await activeCommentTab();
-    if (!tab) return null;
-
-    const injected = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      args: [plan],
-      func: (plan) => {
-        const cleanInline = (s) => String(s || "").replace(/[ \t\r]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
-        const clean = (s) => String(s || "").replace(/\s+/g, " ").trim();
-        const url = location.href;
-        if (plan && plan.url !== url) {
-          const work = href => {
-            const u=new URL(href);
-            return [u.origin,u.pathname.replace(/\/$/,""),u.searchParams.get("p")||"1",
-              u.searchParams.get("modal_id"),u.searchParams.get("note_id")].join("|");
-          };
-          if(work(plan.url)!==work(url))return null;
-        }
-        const plat = /douyin\.com/i.test(url)
-          ? "douyin"
-          : /xiaohongshu\.com/i.test(url)
-          ? "xiaohongshu"
-          : "bilibili";
-
-        const queryAllDeep = (selector, root = document, out = []) => {
-          if (root.querySelectorAll) {
-            root.querySelectorAll(selector).forEach((el) => out.push(el));
-            root.querySelectorAll("*").forEach((el) => {
-              if (el.shadowRoot) queryAllDeep(selector, el.shadowRoot, out);
-            });
-          }
-          return out;
-        };
-
-        window.__bowlCmtSeq = window.__bowlCmtSeq || 1;
-        let candidates = 0;
-        const nodes = new Map();
-        const tagDom = (el) => {
-          candidates++;
-          let id = el.getAttribute("data-sb-cmt-id");
-          if (!id) {
-            id = "blc_" + window.__bowlCmtSeq++;
-            el.setAttribute("data-sb-cmt-id", id);
-          }
-          nodes.set(id,el);
-          return id;
-        };
-
-        // 先读取当前页，再操作网页。以楼内回复变化确认翻页。
-        const boxes=new Map(),owners=new Map(),pagers=new Map(),activePages=new Map();
-        const biliRoot=document.querySelector("bili-comments")?.shadowRoot;
-        let confirmed=0;
-        let expanded=0, moved=false, pageClicks=0, waiting=0, blocked=0, pagerCount=0;
-        const action = () => {
-          const time = Date.now();
-          if (window.__bowlScan?.token !== plan.token) window.__bowlScan={token:plan.token,seen:new Map(),forward:new WeakSet()};
-          const state=window.__bowlScan;
-          const scroller = () => {
-            if (plat==="bilibili") return document.scrollingElement;
-            const item=document.querySelector(plat==="douyin"?'[data-e2e="comment-item"]':'.parent-comment, .comment-item');
-            for(let n=item?.parentElement;n && n!==document.body;n=n.parentElement) {
-              if(/auto|scroll/.test(getComputedStyle(n).overflowY) && n.scrollHeight>n.clientHeight+1) return n;
-            }
-            return document.querySelector(plat==="douyin"?'[data-e2e="comment-list"]':'.note-scroller');
-          };
-          if (plan.phase==="roots") {
-            if (plat==="douyin" && !results.length && !state.opened) {
-              const open=document.querySelector('[data-e2e="feed-active-video"] [data-e2e="feed-comment-icon"], [data-e2e="detail-comment-icon"], [data-e2e="feed-comment-icon"]');
-              if(open && open.getClientRects().length) {open.click();state.opened=true;moved=true;return;}
-            }
-            const holder=document.querySelector("bili-comments");
-            if(plat==="bilibili" && !results.length && holder) {
-              holder.scrollIntoView({block:"start",behavior:"instant"});
-              return;
-            }
-            const sc=scroller();
-            if(sc) {
-              const before=sc.scrollTop;
-              const tail=biliRoot?.querySelector("bili-comment-thread-renderer:last-of-type");
-              if(tail && sc.scrollHeight-before-sc.clientHeight<3)tail.scrollIntoView({block:"end",behavior:"instant"});
-              else sc.scrollTop=sc.scrollHeight;
-              moved=Math.abs(before-sc.scrollTop)>2;
-            }
-            return;
-          }
-          const visible=b=>b.getClientRects().length && !b.matches(':disabled,[disabled],[aria-disabled=true],.disabled') && getComputedStyle(b).pointerEvents!=="none";
-          for(const [box,last] of state.seen) {
-            const sig=boxes.get(box);
-            if(last.next && sig && last.sig!==sig) {
-              confirmed++;
-              last.next=false;
-            }
-          }
-          const roots=plat==="bilibili" ? (boxes.size?[...boxes.keys()]:document.querySelectorAll(".sub-reply-list, .reply-item")) :
-            [...document.querySelectorAll(plat==="douyin"?'[data-e2e="comment-list"], [data-e2e="comment-item"]':'.comments-container,.reply-container,.parent-comment,.comment-list-container')];
-          const acted=new Set();
-          const selectors='button, a, span, div, [role=button], [aria-label], #view-more, bili-text-button, bili-comment-button, li, [title], [part]';
-          const controls=[];
-          for(const root of roots) {
-            const ownerId=owners.get(root);
-            if(plan.targets && plat==="bilibili" && !Object.hasOwn(plan.targets,ownerId))continue;
-            const desired=plan.targets?.[ownerId]?.find(n=>n!==activePages.get(root));
-            if(plan.targets?.[ownerId]?.length && !desired)continue;
-            const pager=pagers.get(root);
-            const box=root.shadowRoot||root;
-            const bili=plat==="bilibili";
-            const els=bili?queryAllDeep(selectors,box):Array.from(box.querySelectorAll(selectors));
-            for(const el of els) {
-              if(el.children.length>6 || el.closest('a[href^="http"],a[href^="/"],.note-text,.reply-content,[contenteditable=true],#contents,bili-comment-reply-renderer,bili-rich-text')) continue;
-              const label=clean(el.getAttribute("aria-label")||el.getAttribute("title")||el.textContent).replace(/\s/g,"");
-              const direct=!!desired && !!pager && pager.contains(el) && label===String(desired);
-              if(plan.targets && !bili){
-                const wrapper=el.closest(".parent-comment")||el.closest('[data-e2e="comment-item"]')||root;
-                const node=wrapper.matches("[data-sb-cmt-id]")?wrapper:wrapper.querySelector("[data-sb-cmt-id]");
-                if(!Object.hasOwn(plan.targets,node?.getAttribute("data-sb-cmt-id")))continue;
-              }
-              const next=direct||bili && /^(下一页|下页)$/.test(label);
-              const back=bili && !state.forward.has(root) && /^(上一页|上页)$/.test(label);
-              const more=bili && (el.id==="view-more" || /^(共\d+条回复[，,]?)?点击查看$/.test(label));
-              if(!next && !back && !more && !/^(?:展开|查看)(?:更多|全部|剩余)?(?:\d+条)?回复$/.test(label))continue;
-              let btn=el.closest("button,[role=button],.show-more,.expand-replies")||el;
-              if(!visible(btn) || acted.has(btn))continue;
-              if(next) pagerCount++;
-              acted.add(btn);
-              controls.push({root,btn,next,back,label,direct});
-            }
-          }
-          // 每楼每轮最多一次。翻页优先，等待回复内容实际变化后才能继续。
-          const clicked=new Set();
-          for(const {root,btn,next,back,label} of controls.sort((a,b)=>Number(b.direct)-Number(a.direct)||Number(b.back)-Number(a.back)||Number(b.next)-Number(a.next))) {
-            if(expanded>=3)break;
-            const owner=plat==="bilibili"?root:(btn.closest('.parent-comment,[data-e2e="comment-item"],.reply-container')||btn);
-            if(clicked.has(owner))continue;
-            if(controls.some(c=>c.btn!==btn && btn.contains(c.btn) && c.next===next))continue;
-            clicked.add(owner);
-            const sr=owner.shadowRoot||owner;
-            const signature=plat==="bilibili" ? boxes.get(owner)||clean(sr.textContent).slice(-90) : label+"|"+owner.querySelectorAll(".comment-item,[data-e2e=comment-item]").length;
-            const key=owner;
-            const last=state.seen.get(key);
-            if(last?.sig===signature) {
-              if(time-last.at<2400){waiting++;continue;}
-              if(last.attempt>=2){blocked++;continue;}
-            }
-            if(plat!=="bilibili") {
-              btn.scrollIntoView({block:"center",behavior:"instant"});
-              const rect=btn.getBoundingClientRect();
-              const hit=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
-              if(hit && btn.contains(hit))btnClick(hit.closest("svg")?.parentElement||hit);
-              else {blocked++;continue;}
-            } else btnClick(btn);
-            function btnClick(node) {
-              if(!node.isConnected || typeof node.click!=="function")return;
-              if(next || (!back && plat==="bilibili"))state.forward.add(root);
-              state.seen.set(key,{sig:signature,next:next||back,at:time,attempt:last?.sig===signature?last.attempt+1:1});
-              if(next && plat==="bilibili" && boxes.has(owner))owner.__bowlPending={sig:signature,page:/^\d+$/.test(label)?Number(label):activePages.get(owner)+1};
-              node.click();
-              expanded++;
-              if(next) pageClicks++;
-            }
-          }
-        };
-
-        // 保留换行格式 & 内联小表情
-        const parseRichText = (root) => {
-          if (!root) return { text: "", emojis: {} };
-          const emojis = {};
-          const walk = (node) => {
-            if (node.nodeType === 3) return node.nodeValue || "";
-            if (node.nodeType !== 1) return "";
-            const tag = node.tagName;
-            if (tag === "IMG") {
-              const alt = clean(node.getAttribute("alt") || node.getAttribute("title") || "表情");
-              const src = node.currentSrc || node.getAttribute("src") || "";
-              const label = alt.startsWith("[") && alt.endsWith("]") ? alt : `[${alt}]`;
-              const key = label.slice(1, -1);
-              if (src && /^https?:\/\//i.test(src)) emojis[key] = src;
-              return label;
-            }
-            if (tag === "BR") return "\n";
-            const isBlock = tag === "P" || tag === "DIV";
-            let out = "";
-            if (node.shadowRoot) {
-              node.shadowRoot.childNodes.forEach((ch) => { out += walk(ch); });
-            } else {
-              node.childNodes.forEach((ch) => { out += walk(ch); });
-            }
-            return isBlock ? out + "\n" : out;
-          };
-          return { text: cleanInline(walk(root)), emojis };
-        };
-
-        // 过滤 B站 个性装扮 / 头像框 / 粉丝牌 / 会员图标
-        const isJunkBiliImg = (urlStr) => {
-          return /\/bfs\/garb\/|\/bfs\/face\/|\/bfs\/pendant\/|\/bfs\/vip\/|\/bfs\/sycp\/|\/bfs\/activity-plat\/|\/bfs\/bangumi\/|\/sailing\/|\/ornament\/|\/medal\/|\/level_|icon-vip/i.test(urlStr);
-        };
-
-        const collectImages = (container, skipNested = false) => {
-          const imgs = [];
-          container.querySelectorAll("img").forEach((img) => {
-            if (skipNested && img.closest('[data-e2e="comment-item"]') !== container) return;
-            const src = img.currentSrc || img.getAttribute("src") || "";
-            if (!src || !/^https?:\/\//i.test(src)) return;
-            if (plat === "bilibili" && isJunkBiliImg(src)) return;
-            const r = img.getBoundingClientRect();
-            const isSmallEmoji = (r.width > 0 && r.width <= 38 && r.height <= 38) || /emoji|face|sticker-sm/i.test(img.className || "");
-            if (isSmallEmoji) return;
-            if (/avatar|head|user-icon|garb|ornament|pendant|medal|sailing/i.test(img.className || "")) return;
-            if (r.width >= 48 || r.height >= 48 || /comment-image|note-img/i.test(img.className || "")) {
-              if (!imgs.includes(src)) imgs.push(src);
-            }
-          });
-          return imgs;
-        };
-
-        let pageTitle = clean(document.title).replace(/\s*-\s*(抖音|小红书|哔哩哔哩).*$/i, "");
-        let pageAuthor = "";
-        let pageDesc = "";
-        if (plat === "douyin") {
-          const descEl = document.querySelector('[data-e2e="video-desc"], [data-e2e="detail-video-title"], h1');
-          if (descEl) pageDesc = descEl.textContent.trim();
-          const aEl = document.querySelector('[data-e2e="video-author-uniqueid"], [data-e2e="feed-video-nickname"], [data-e2e="user-title"]');
-          if (aEl) pageAuthor = clean(aEl.textContent).replace(/^@/, "");
-          if (pageDesc) pageTitle = pageDesc.slice(0, 60);
-        } else if (plat === "xiaohongshu") {
-          const tEl = document.querySelector("#detail-title, .note-content .title");
-          if (tEl) pageTitle = clean(tEl.textContent).slice(0, 60);
-          const dEl = document.querySelector("#detail-desc, .note-content .desc");
-          if (dEl) pageDesc = dEl.textContent.trim();
-          const aEl = document.querySelector(".author-wrapper .username, .info .name");
-          if (aEl) pageAuthor = clean(aEl.textContent);
-        } else {
-          const dEl = document.querySelector(".basic-desc-info, #v_desc");
-          if (dEl) pageDesc = dEl.textContent.trim();
-          const aEl = document.querySelector(".up-name, .up-detail-top .up-name");
-          if (aEl) pageAuthor = clean(aEl.textContent);
-        }
-
-        const results = [];
-        let activeDomId = "";
-
-        if (plat === "douyin") {
-          const timeRe = /^(\d+(?:分钟|小时|天|周|个月|年)前(?:\s*·\s*[^\s]{1,10})?|\d{4}-\d{2}-\d{2}(?:\s*·\s*[^\s]{1,10})?|\d{2}-\d{2}(?:\s*·\s*[^\s]{1,10})?|刚刚(?:\s*·\s*[^\s]{1,10})?)$/;
-          const numRe = /^\d+(?:\.\d+)?[万亿wW]?$/;
-          const actionRe = /^(回复|分享|赞|踩|展开\d*条回复|收起|删除|置顶|作者|…|\.\.\.|📍)$/;
-
-          document.querySelectorAll('[data-e2e="comment-item"]').forEach((el) => {
-            const domId = tagDom(el);
-            const rect = el.getBoundingClientRect();
-            if (!activeDomId && rect.top >= 60 && rect.top <= window.innerHeight * 0.45) {
-              activeDomId = domId;
-            }
-            const clone = el.cloneNode(true);
-            clone.querySelectorAll('[data-e2e="comment-item"], [data-e2e="comment-reply-list"], .reply-list, .sb-pin-btn').forEach((n) => n.remove());
-
-            let user = "";
-            let replyTo = "";
-            const isReply = Boolean(el.parentElement?.closest('[data-e2e="comment-item"], [data-e2e="comment-reply-list"], .reply-list'));
-
-            const userLinks = Array.from(el.querySelectorAll('a[href*="/user/"]'))
-              .filter((a) => a.closest('[data-e2e="comment-item"]') === el)
-              .map((a) => clean(a.textContent))
-              .filter(Boolean);
-            const uniqUsers = [];
-            for (const u of userLinks) { if (!uniqUsers.includes(u)) uniqUsers.push(u); }
-            if (uniqUsers.length >= 1) user = uniqUsers[0];
-            if (uniqUsers.length >= 2 && !uniqUsers[1].startsWith("@")) replyTo = uniqUsers[1];
-
-            // 脱离文档的 clone.innerText 会退化为 textContent，丢掉所有布局换行。
-            const lines = node => {
-              if (node.nodeType === 3) return node.nodeValue;
-              if (node.nodeType !== 1 || node.matches("svg,button,[role=button],script,style")) return "";
-              if (node.matches("br")) return "\n";
-              const text = Array.from(node.childNodes, lines).join("");
-              return node.matches("div,p,li,a,time") ? "\n" + text + "\n" : text;
-            };
-            const rawLines = lines(clone).split(/\n+/).map(clean).filter(Boolean);
-            let time = "";
-            let likes = "";
-            const bodyLines = [];
-            for (let i = 0; i < rawLines.length; i++) {
-              const line = rawLines[i];
-              if (actionRe.test(line) || /^展开\d+条$/.test(line) || /^\.{3}$/.test(line)) continue;
-              if (timeRe.test(line)) { if (!time) time = line; continue; }
-              if (numRe.test(line)) { if (!likes) likes = line; continue; }
-              if (!user && i === 0) {
-                if (line.includes("▸") || line.includes("►")) {
-                  const ps = line.split(/[▸►]/).map(clean);
-                  user = ps[0] || "";
-                  replyTo = replyTo || ps[1] || "";
-                } else {
-                  user = line;
-                }
-                continue;
-              }
-              if (line === user || (replyTo && line === replyTo) || line === `${user}${replyTo}`) continue;
-              // 清理末尾粘贴进来的 “5天前·广东 5 分享 回复”
-              const cleaned = line.trim();
-              if (cleaned && cleaned !== user) bodyLines.push(cleaned);
-            }
-
-            let richText = bodyLines.join("\n");
-            let emojis = {};
-            const localNodes = Array.from(el.querySelectorAll("span, div, p")).filter(
-              (n) => n.closest('[data-e2e="comment-item"]') === el
-            );
-            for (const n of localNodes) {
-              if (n.querySelectorAll("span, div, p").length > 2) continue;
-              const imgCount = n.querySelectorAll("img").length;
-              const t = clean(n.textContent);
-              if (!t && imgCount === 0) continue;
-              if (t === user || t === replyTo || t === time || numRe.test(t) || actionRe.test(t)) continue;
-              if (imgCount > 0 && t.length <= 200) {
-                const parsed = parseRichText(n);
-                if (parsed.text && parsed.text.length >= richText.length * 0.4) {
-                  richText = parsed.text;
-                  emojis = parsed.emojis;
-                  break;
-                }
-              }
-            }
-
-            const images = collectImages(el, true);
-            if (!richText && !images.length) return;
-            results.push({
-              domId,
-              user: user || "抖音用户",
-              replyTo,
-              isReply: isReply || Boolean(replyTo),
-              text: richText,
-              emojiMap: emojis,
-              images,
-              time,
-              likes: likes || ""
-            });
-          });
-        } else if (plat === "xiaohongshu") {
-          document.querySelectorAll(".parent-comment, .comment-item").forEach((el) => {
-            if (el.matches(".parent-comment") && el.querySelector(".comment-item:not(.reply-container *)")) return;
-            const domId = tagDom(el);
-            const isChild = el.classList.contains("comment-item") && Boolean(el.closest(".reply-container"));
-            const user = clean(el.querySelector(".author .name, .name")?.textContent || "");
-            const contentNode = el.querySelector(".content .note-text, .content");
-            const rich = parseRichText(contentNode);
-            const time = clean(el.querySelector(".date")?.textContent || "");
-            const likes = clean(el.querySelector(".like-wrapper .count")?.textContent || "");
-            const images = collectImages(el, false);
-            let replyTo = "";
-            const rm = rich.text.match(/^回复\s*@?([^：:\s]{1,20})[：:\s]/);
-            if (rm) replyTo = rm[1];
-            if (!rich.text && !images.length) return;
-            results.push({
-              domId,
-              user: user || "小红书用户",
-              replyTo,
-              isReply: isChild,
-              text: rich.text,
-              emojiMap: rich.emojis,
-              images,
-              time,
-              likes: /^\d+/.test(likes) ? likes : ""
-            });
-          });
-        } else {
-          // B站新版 Shadow DOM 评论：按主楼 -> 子回复 严格顺序抓取
-          const extractBiliUserAndLevel = (sr) => {
-            const ui = sr.querySelector("bili-comment-user-info");
-            const uiSr = ui?.shadowRoot || sr;
-            const user = clean(
-              uiSr.querySelector("#user-name a, #user-name")?.textContent ||
-              sr.querySelector("#user-name a, #user-name")?.textContent || ""
-            );
-            let level = "";
-            const lvImg = uiSr.querySelector("#user-level img, img[src*='level_']");
-            if (lvImg) {
-              const m = (lvImg.getAttribute("src") || "").match(/level_(\d)/i) || (lvImg.getAttribute("alt") || "").match(/(\d)/);
-              if (m) level = m[1];
-            }
-            return { user, level };
-          };
-
-          const extractBiliPics = (sr) => {
-            const pics = [];
-            const picBox = sr.querySelector("bili-comment-pictures-renderer");
-            const roots = picBox?.shadowRoot ? [picBox.shadowRoot] : [];
-            for (const r of roots) {
-              queryAllDeep("img", r).forEach((img) => {
-                const src = img.currentSrc || img.getAttribute("src") || "";
-                if (!src || !/^https?:\/\//i.test(src) || isJunkBiliImg(src)) return;
-                if (!pics.includes(src)) pics.push(src);
-              });
-            }
-            return pics;
-          };
-
-          const direct=biliRoot?.querySelectorAll("bili-comment-thread-renderer");
-          const threads = direct?.length?direct:queryAllDeep("bili-comment-thread-renderer");
-          if (threads.length > 0) {
-            for (const th of threads) {
-              const thSr = th.shadowRoot;
-              if (!thSr) continue;
-              const mainEl = thSr.querySelector("bili-comment-renderer");
-              if (mainEl?.shadowRoot) {
-                const sr = mainEl.shadowRoot;
-                const domId = tagDom(mainEl);
-                const { user, level } = extractBiliUserAndLevel(sr);
-                const richEl = sr.querySelector("bili-rich-text");
-                const richRoot = richEl?.shadowRoot?.querySelector("#contents") || richEl || sr.querySelector("#content");
-                const rich = parseRichText(richRoot);
-                const actSr = sr.querySelector("bili-comment-action-buttons-renderer")?.shadowRoot || sr;
-                const time = clean(actSr.querySelector("#pubdate")?.textContent || "");
-                const likes = clean(actSr.querySelector("#like #count, #count")?.textContent || "");
-                const images = extractBiliPics(sr);
-                if (rich.text || images.length) {
-                  results.push({ domId, user: user || "B站用户", level, replyTo: "", isReply: false, text: rich.text, emojiMap: rich.emojis, images, time, likes: /^\d+/.test(likes) ? likes : "" });
-                }
-              }
-              // 子回复严格跟在主楼后面
-              const repliesBox = thSr.querySelector("bili-comment-replies-renderer");
-              const firstReply=results.length;
-              const subRenderers = repliesBox?.shadowRoot ? queryAllDeep("bili-comment-reply-renderer", repliesBox.shadowRoot) : [];
-              for (const sub of subRenderers) {
-                const sr = sub.shadowRoot;
-                if (!sr) continue;
-                const domId = tagDom(sub);
-                const { user, level } = extractBiliUserAndLevel(sr);
-                const richEl = sr.querySelector("bili-rich-text");
-                const richRoot = richEl?.shadowRoot?.querySelector("#contents") || richEl || sr.querySelector("#content");
-                const rich = parseRichText(richRoot);
-                const actSr = sr.querySelector("bili-comment-action-buttons-renderer")?.shadowRoot || sr;
-                const time = clean(actSr.querySelector("#pubdate")?.textContent || "");
-                const likes = clean(actSr.querySelector("#like #count, #count")?.textContent || "");
-                const images = extractBiliPics(sr);
-                let replyTo = "";
-                const rm = rich.text.match(/^回复\s*@?([^：:\s]{1,20})[：:\s]/);
-                if (rm) replyTo = rm[1];
-                if (rich.text || images.length) {
-                  results.push({ domId, user: user || "B站用户", level, replyTo, isReply: true, text: rich.text, emojiMap: rich.emojis, images, time, likes: /^\d+/.test(likes) ? likes : "" });
-                }
-              }
-              const main=results[firstReply-1]
-              if(repliesBox?.shadowRoot && main && !main.isReply){
-                owners.set(repliesBox,main.domId)
-                const sr=repliesBox.shadowRoot
-                const more=sr.querySelector("#view-more,.view-more")
-                const label=clean(more?.parentElement?.textContent||sr.textContent).replace(/\s+/g,"")
-                const expected=label.match(/共([\d,]+)条回复/)
-                if(expected)main.expected=Number(expected[1].replaceAll(",",""))
-                main.folded=!!(more?.getClientRects().length||label.includes("点击查看"))
-                const widget=sr.querySelector("bili-pagination,bili-comment-pagination,#pagination,.pagination")
-                const pager=widget?.shadowRoot||widget
-                if(pager){
-                  pagers.set(repliesBox,pager)
-                  const caption=clean(pager.textContent).replace(/\s+/g,"")
-                  main.pageCount=Number(caption.match(/共(\d+)页/)?.[1])||0
-                  const active=pager.querySelector('[aria-current="page"],[aria-current="true"],.active,.current,[active],.is-active,.selected,[selected],[part="active"]')
-                  const index=Number(clean(active?.textContent))
-                  if(index>0 && index<=main.pageCount)main.activePage=index
-                  else if(main.pageCount && !caption.includes("上一页"))main.activePage=1
-                  else if(main.pageCount && !caption.includes("下一页"))main.activePage=main.pageCount
-                  if(!main.activePage){
-                    const nums=[...pager.querySelectorAll("*")].filter(n=>!n.children.length && /^\d+$/.test(n.textContent.trim()) && n.getClientRects().length)
-                    const highlighted=nums.filter(n=>/active|current|selected/i.test(n.className+" "+n.getAttribute("part"))||getComputedStyle(n).cursor!=="pointer")
-                    const uniqueColor=nums.filter(n=>nums.filter(m=>getComputedStyle(m).color===getComputedStyle(n).color).length===1)
-                    const pick=highlighted.length===1?highlighted[0]:uniqueColor.length===1?uniqueColor[0]:null
-                    if(pick)main.activePage=Number(pick.textContent.trim())
-                  }
-                  const sig=results.slice(firstReply).map(r=>JSON.stringify([r.user,r.text,r.images])).join("|")
-                  const pending=repliesBox.__bowlPending
-                  if(sig && pending && sig!==pending.sig){
-                    if(pending.page>0 && pending.page<=main.pageCount)repliesBox.__bowlVerified={sig,page:pending.page}
-                    delete repliesBox.__bowlPending
-                  }
-                  if(repliesBox.__bowlVerified?.sig===sig)main.activePage=repliesBox.__bowlVerified.page
-                  if(main.activePage)activePages.set(repliesBox,main.activePage)
-                  main.visibleReplies=results.length-firstReply
-                }
-              }
-              if(repliesBox)boxes.set(repliesBox,results.slice(firstReply).map(r=>JSON.stringify([r.user,r.text,r.images])).join("|"));
-            }
-          } else {
-            document.querySelectorAll(".reply-item, .sub-reply-item").forEach((el) => {
-              const domId = tagDom(el);
-              const isReply = el.classList.contains("sub-reply-item");
-              const user = clean(el.querySelector(".user-name, .sub-user-name")?.textContent || "");
-              const contentNode = el.querySelector(".reply-content, .sub-reply-content");
-              const rich = parseRichText(contentNode);
-              const time = clean(el.querySelector(".reply-time, .sub-reply-time")?.textContent || "");
-              const likes = clean(el.querySelector(".reply-like span, .sub-reply-like span")?.textContent || "");
-              const images = collectImages(el, false);
-              let replyTo = "";
-              const rm = rich.text.match(/^回复\s*@?([^：:\s]{1,20})[：:\s]/);
-              if (rm) replyTo = rm[1];
-              if (!rich.text && !images.length) return;
-              results.push({ domId, user: user || "B站用户", level: "", replyTo, isReply, text: rich.text, emojiMap: rich.emojis, images, time, likes });
-            });
-          }
-        }
-
-        for(const row of results) {
-          const el=nodes.get(row.domId);
-          const siteId=el?.getAttribute("data-rpid") || el?.getAttribute("data-comment-id") || el?.id?.match(/^comment-([a-z0-9]{8,})$/i)?.[1];
-          if(siteId) row.siteId=siteId;
-          if(plat!=="bilibili" && el && !row.isReply){
-            const wrapper=el.closest(".parent-comment")||el
-            row.folded=Array.from(wrapper.querySelectorAll("button,span,div")).some(n=>
-              n.children.length<4 && n.getClientRects().length && /^(?:展开|查看)(?:更多|全部|剩余)?(?:\d+条)?回复$/.test(clean(n.textContent).replace(/\s/g,"")))
-          }
-          if(plat==="bilibili" && el) {
-            const signature=JSON.stringify([row.user,row.text,row.time]);
-            if(el.__bowlSignature && el.__bowlSignature!==signature) {
-              row.domId="blc_"+window.__bowlCmtSeq++;
-              el.setAttribute("data-sb-cmt-id",row.domId);
-            }
-            el.__bowlSignature=signature;
-          }
-        }
-        let siteTotal=0;
-        if(plat==="bilibili") {
-          const header=biliRoot?.querySelector("bili-comments-header-renderer, bili-comment-header-renderer, #header") || queryAllDeep("bili-comments-header-renderer, bili-comment-header-renderer")[0];
-          const n=header?.shadowRoot?.querySelector("#count,.count") || document.querySelector(".reply-header .total-reply, .total-reply, .reply-header .total");
-          const raw=clean(n?.textContent).replace(/,/g,"");
-          if(/^\d+$/.test(raw)) siteTotal=Number(raw);
-          if(!siteTotal && biliRoot) {
-            const head=biliRoot.querySelector("bili-comments-header-renderer, bili-comment-header-renderer, #header, [slot=header]")
-            const roots=[head?.shadowRoot,head,biliRoot].filter(Boolean)
-            for(const r of roots){
-              const num=r.querySelector("#count,#total,.total,.count,#comment-count,[part=count],#comments-count")
-              const text=clean(num?.textContent||num?.shadowRoot?.textContent).replace(/[,\s]/g,"")
-              const match=text.match(/^(?:评论)?(\d+)$/)
-              if(match){siteTotal=Number(match[1]);break}
-            }
-          }
-        } else {
-          const container=document.querySelector(plat==="douyin"?'[data-e2e="comment-list"]':".comments-container,.note-scroller");
-          const match=container?.textContent?.replace(/[,\s]/g,"").match(/(?:共(\d+)条评论|全部评论[（(](\d+)[）)])/);
-          if(match)siteTotal=Number(match[1]||match[2]);
-        }
-        if(plan)action();
-        return {
-          siteTotal,moved,pageClicks,confirmed,waiting,blocked,pagerCount,
-          platform: plat,
-          title: pageTitle,
-          author: pageAuthor,
-          desc: pageDesc,
-          url,
-          activeDomId,
-          photos: plat==="bilibili" ? [] : Array.from(document.querySelectorAll(plat==="xiaohongshu"
-            ? ".note-container .swiper-slide img, .note-container .note-slider-img, .note-container .img-container img"
-            : '[data-e2e="feed-active-video"] .swiper-slide img, [data-e2e="detail-photo"] img'))
-            .map(img=>img.currentSrc || img.src).filter(u=>/^https?:/.test(u)),
-          isPhoto: plat==="xiaohongshu" ? !document.querySelector(".note-container video, .player-container video") : plat==="douyin" && /\/note\//.test(location.pathname),
-          candidates, expanded, items: results,
-          restricted: plat === "xiaohongshu" && /登录查看全部评论/.test(document.querySelector(".comments-container, .note-scroller")?.textContent || ""),
-          hasComments: !results.length && /(?:共|全部评论[（(])\s*[1-9][\d,.万]*\s*(?:条评论|[）)])/.test(
-            document.querySelector(".comments-container, [data-e2e=comment-list], .note-scroller, bili-comments")?.textContent?.slice(0,500) || "")
-        };
-      }
-    });
-    const data = injected?.[0]?.result;
-    if (data) data.source = sourceKey(tab.id, data.url);
-    return data || null;
-  }
-
+  const {scrapeActiveComments,collectThread}=BowlScanner({activeCommentTab,sourceKey,SBDiag});
   // 关键修复：按网页真实 DOM 顺序合并，确保新展开的楼中楼永远紧跟在自己的主楼下面！
   function mergeComments(data) {
     if (!data) return false;
@@ -1154,44 +572,6 @@
     syncBtn.className = "btn btn-sm btn-soft grow";
   }
 
-  async function collectThread({tab, limit, cancelled, progress, receive, count,repair}) {
-    const plan={token:crypto.randomUUID(),url:tab.url,phase:"roots"};
-    let still=0, previous=-1, pages=0, failed=0, empty=0, last, rounds=0;
-    while(!cancelled()) {
-      if(repair){
-        plan.phase="replies";
-        plan.targets=repair();
-        if(!Object.keys(plan.targets).length)return {last,pages,reason:"已核对可识别的缺口"};
-      }
-      const data=await scrapeActiveComments(plan,tab);
-      if(!data) throw Error("页面或作品已切换");
-      if(cancelled())break;
-      receive(data);
-      last=data;
-      const total=count();
-      const growth=total>previous;
-      previous=total;
-      pages+=data.confirmed||0;
-      const loading=plan.phase==="roots";
-      still=growth || data.moved || data.expanded || data.waiting ? 0 : still+1;
-      failed=data.blocked;
-      empty=total?0:empty+1;
-      rounds=growth || data.confirmed ? 0 : rounds+1;
-      const state=(repair?"正在补抓 · 确认翻页 "+pages+" 次":loading?"① 加载主楼":"② 展开回复 · 确认翻页 "+pages+" 次")+" · 已收集 "+total;
-      progress(state);
-      if(limit && total>=limit) return {last,pages,reason:"已达上限"};
-      if(loading && (still>=3 || rounds>=5) && (total || empty>=8)) {
-        plan.phase="replies";
-        still=rounds=0;
-      } else if(!loading && (still>=3 || rounds>=18)) {
-        if(failed || rounds>=18) SBDiag.warn("评论翻页","部分展开或下一页无响应，已保留采集结果，请核对页面差额。");
-        return {last,pages,reason:failed||rounds>=18?"部分翻页未响应":total?"未发现更多可操作项":"未读到评论"};
-      }
-      await new Promise(resolve=>setTimeout(resolve,loading?1050:900));
-    }
-    return {last,pages,reason:"已停止"};
-  }
-
   async function startAuto(repair=null) {
     if(autoTimer)return;
     const token=autoTimer={};
@@ -1235,56 +615,127 @@
   }
 
   // 独立快照，归档不会清空手动采集结果。只处理匹配的详情页。
-  window.SBRefreshThread=async ({url,platform,match,cached,progress,cancelled,limit,mode})=>{
+  window.SBRefreshThread=async ({url,platform,match,cached,progress,cancelled,limit,mode,siteTotal=0})=>{
     const map=new Map();
     const selected=new Set((cached?.rows||[]).flatMap(c=>c.images||[]));
+    const [origin]=await chrome.tabs.query({active:true,currentWindow:true});
     const original=await activeCommentTab();
-    let owned,tab=original, latest, outcome, warning="";
+    let owned,tab=original, latest, outcome, warning="", foreground=false, taken=false, knownTotal=siteTotal;
+    const activated=info=>{
+      if(!owned)return;
+      if(info.tabId===owned.id && !foreground)taken=true;
+      if(info.windowId===owned.windowId && info.tabId!==owned.id)foreground=false;
+    };
+    async function reveal(){
+      if(!owned || foreground || taken || !origin || cancelled())return;
+      const from=await chrome.tabs.get(origin.id).catch(()=>null);
+      const target=await chrome.tabs.get(owned.id).catch(()=>null);
+      if(!from?.active || from.url!==origin.url || !target || target.active ||
+         target.windowId!==from.windowId || !match(target.url))return;
+      foreground=true;
+      progress("后台暂未加载评论，正在显示静音临时页…");
+      await chrome.tabs.update(owned.id,{active:true});
+    }
+    async function restore(){
+      if(!foreground)return;
+      const now=await chrome.tabs.get(owned.id).catch(()=>null);
+      const from=await chrome.tabs.get(origin.id).catch(()=>null);
+      if(now?.active && from && from.url===origin.url && from.windowId===now.windowId && match(now.url)){
+        await chrome.tabs.update(origin.id,{active:true}).catch(()=>{});
+      }
+      foreground=false;
+    }
     const receive=data=>{
       if(!match(data.url)) throw Error("作品编号不符");
       SBDiag.comments(data,true,map.size);
       latest=data;
+      knownTotal=data.siteTotal||knownTotal||siteTotal;
       SBRows.merge(map,data.items);
     };
     try {
       if(!tab || !match(tab.url)) {
         owned=await chrome.tabs.create({url:"about:blank",active:false});
+        chrome.tabs.onActivated.addListener(activated);
         await chrome.tabs.update(owned.id,{muted:true});
         await chrome.tabs.update(owned.id,{url});
         tab=null;
         for(let i=0;i<25 && !cancelled();i++){
           await new Promise(r=>setTimeout(r,500));
           const t=await chrome.tabs.get(owned.id);
-          if(t.active)throw Error("临时标签已被接管");
+          if(taken || (t.active && !foreground))throw Error("临时标签已被接管");
+          if(i===9)await reveal();
           if(t.status==="complete" && match(t.url)){tab=t;break;}
         }
         if(!tab)throw Error("作品页未就绪");
       }
-      outcome=await collectThread({tab,limit,progress,cancelled,receive,count:()=>map.size});
-      if(!map.size || latest?.restricted || outcome.reason.includes("未响应") ||
-          (latest?.siteTotal && map.size!==latest.siteTotal && outcome.reason!=="已达上限")) warning=outcome.reason;
+      let warmed=foreground,waits=0;
+      const scan=()=>collectThread({tab,limit,progress,cancelled,receive,count:()=>map.size,
+        afterScan:async(total,empty,rounds,data,phase)=>{
+          if(taken)throw Error("临时标签已被接管");
+          if(!owned)return;
+          if(phase==="replies"){if(foreground && platform==="bilibili")await restore();return;}
+          if(!warmed && ((!total && empty>=1) || (rounds>=1 && (!knownTotal||total<knownTotal)))){
+            await reveal();
+            warmed=foreground;
+            if(foreground)data.waiting=true;
+          }
+          if(foreground && data.hidden && waits++<20){
+            data.hold="等待评论页可见，请保持 Chrome 窗口可见 · 已收集 "+total;
+          }
+        }});
+      outcome=await scan();
+      // 只重试仍属于本任务、未被用户接管且仍指向同一作品的临时页。
+      if(!cancelled() && owned && !taken && !foreground && !map.size &&
+         knownTotal>0 && !latest?.restricted && !latest?.notice && !latest?.candidates){
+        const target=await chrome.tabs.get(owned.id).catch(()=>null);
+        if(target && !target.active && !taken && match(target.url)){
+          progress("未读到评论，正在重试静音临时页（1/1）");
+          await chrome.tabs.reload(owned.id);
+          for(let i=0;i<20 && !cancelled() && !taken;i++){
+            await new Promise(r=>setTimeout(r,500));
+            const fresh=await chrome.tabs.get(owned.id).catch(()=>null);
+            if(!fresh || !match(fresh.url) || fresh.active)break;
+            if(fresh.status==="complete"){
+              tab=fresh;
+              warmed=false;
+              outcome=await scan();
+              break;
+            }
+          }
+        }
+      }
+      if(!map.size && latest)warning=latest.candidates?"评论节点未能解析":latest.hasBiliRoot?"评论组件未返回内容":"未发现评论组件";
+      if(!warning && (!map.size || latest?.restricted || latest?.notice || latest?.obscured || outcome.reason.includes("未响应") ||
+          (knownTotal && map.size!==knownTotal && outcome.reason!=="已达上限"))) warning=outcome.reason;
     } catch(e){warning=e.message;}
     finally {
       if(owned) {
+        await restore();
+        chrome.tabs.onActivated.removeListener(activated);
         const t=await chrome.tabs.get(owned.id).catch(()=>null);
-        if(t && !t.active && (match(t.url)||t.url==="about:blank"))await chrome.tabs.remove(owned.id).catch(()=>{});
+        if(!taken && t && !t.active && (match(t.url)||t.url==="about:blank"))await chrome.tabs.remove(owned.id).catch(()=>{});
       }
     }
     const rows=SBRows.order(map).map(k=>map.get(k)).filter(c=>!SBRows.plainMention(c)).map(c=>({
-      user:c.user,replyTo:c.replyTo,time:c.time,likes:c.likes,text:c.text,isReply:c.isReply,
-      images:(c.images||[]).filter(u=>mode==="all" || (mode==="picked" && selected.has(u)))
+      ...SBRows.context(map,c),siteId:c.siteId,user:c.user,replyTo:c.replyTo,time:c.time,likes:c.likes,text:c.text,isReply:c.isReply,
+      emojiMap:c.emojiMap||{},images:(c.images||[]).filter(u=>mode==="all" || (mode==="picked" && selected.has(u)))
     }));
-    if(warning)SBDiag.warn("归档评论","未能确认全部回复，已保留可读取的数据。请检查页面加载和登录状态。");
+    if(warning){
+      const reason=/^(作品页未就绪|临时标签已被接管|作品编号不符|页面或作品已切换|未读到评论|未发现评论组件|评论组件未返回内容|评论节点未能解析|部分翻页未响应|页面需要验证，已暂停自动操作|回复按钮被遮挡或不在可点击区域)$/.test(warning)?warning:
+        knownTotal ? "页面标注 "+knownTotal+" 条，收集 "+map.size+" 条" :
+        /permission|access|权限/i.test(warning)?"无法访问评论页":"未能确认全部回复";
+      SBDiag.warn("归档评论",reason+"，已保留可读取的数据。");
+    }
     const meta=latest?{platform,url,title:latest.title,author:latest.author,desc:latest.desc,photos:latest.isPhoto?latest.photos:[]}:cached?.meta;
-    return {meta,rows:map.size?rows:(cached?.rows||[]),warning,raw:map.size,limited:outcome?.reason==="已达上限"};
+    return {meta,rows:map.size?rows:(cached?.rows||[]),warning,siteTotal:knownTotal,raw:map.size || cached?.raw || cached?.rows?.length || 0,limited:outcome?.reason==="已达上限"};
   };
 
   window.SBThreads = () => {
     const mode = imgModeSelect.value;
     return [{commentsMap,commentsOrder,pickedImages,pageMeta}, ...collections.values()]
-      .map(t=>({meta:t.pageMeta, rows:t.commentsOrder.map(k=>t.commentsMap.get(k)).filter(c=>c && !SBRows.plainMention(c)).map(c=>({
-        user:c.user,text:c.text,isReply:c.isReply,replyTo:c.replyTo,time:c.time,likes:c.likes,
-        images:(c.images||[]).filter(u=>mode==="all" || (mode==="picked" && t.pickedImages.has(u)))
+      .map(t=>({meta:t.pageMeta, raw:t.commentsOrder.length, rows:t.commentsOrder.map(k=>t.commentsMap.get(k)).filter(c=>c && !SBRows.plainMention(c)).map(c=>({
+        ...SBRows.context(t.commentsMap,c),siteId:c.siteId,user:c.user,text:c.text,isReply:c.isReply,replyTo:c.replyTo,time:c.time,likes:c.likes,
+        emojiMap:c.emojiMap||{},images:(c.images||[]).filter(u=>mode==="all" || (mode==="picked" && t.pickedImages.has(u)))
       }))}));
   };
   async function exportComments() {
@@ -1298,7 +749,11 @@
     const baseName = `【评论】【${platName}】—${cleanFile(pageMeta.author || "未知", 18)}—${cleanFile(pageMeta.title, 42)}.${fmt}`;
     const fullPath = `B站字幕/评论区/${baseName}`;
 
-    const rows = commentsOrder.map(k=>commentsMap.get(k)).filter(c=>c && !SBRows.plainMention(c));
+    const rows = commentsOrder.map(k=>commentsMap.get(k)).filter(c=>c && !SBRows.plainMention(c)).map(c=>{
+      const row={...c,...SBRows.context(commentsMap,c)};
+      if(row.rootMissing)delete row.parentKey;
+      return row;
+    });
     if(!rows.length){statusText.textContent="全部为纯 @，没有可导出的评论";return;}
     let content = "";
     let floorNo = 0;
@@ -1329,7 +784,7 @@
       ];
       rows.forEach((c) => {
         if (!c.isReply) floorNo++;
-        const prefix = c.isReply ? "  - ↳ " : `${floorNo}. `;
+        const prefix = c.rootMissing ? "\n- ↳ （"+c.rootLabel+"）" : c.isReply ? "  - ↳ " : `${floorNo}. `;
         const lv = c.level !== undefined && c.level !== "" ? ` \`LV${c.level}\`` : "";
         const reply = c.replyTo ? ` ▸ **${c.replyTo}**` : "";
         const meta = [c.time, c.likes ? `❤️ ${c.likes}` : ""].filter(Boolean).join(" · ");
@@ -1352,7 +807,7 @@
       ].filter(Boolean);
       rows.forEach((c) => {
         if (!c.isReply) floorNo++;
-        const prefix = c.isReply ? "    ↳ " : `${floorNo}. `;
+        const prefix = c.rootMissing ? "\n↳ （"+c.rootLabel+"）" : c.isReply ? "    ↳ " : `${floorNo}. `;
         const lv = c.level !== undefined && c.level !== "" ? `[LV${c.level}]` : "";
         const reply = c.replyTo ? ` ▸ ${c.replyTo}` : "";
         const meta = [c.time, c.likes ? `❤️${c.likes}` : ""].filter(Boolean).join(" · ");
@@ -1365,26 +820,26 @@
     }
 
     const mime = fmt === "json" ? "application/json;charset=utf-8" : fmt === "md" ? "text/markdown;charset=utf-8" : "text/plain;charset=utf-8";
-    await downloadText(content, fullPath, mime);
+    const savedPath=await downloadText(content, fullPath, mime);
 
     const urlsToDl = new Set();
     if (imgMode === "picked") pickedImages.forEach((u) => urlsToDl.add(u));
     else if (imgMode === "all") rows.forEach((c) => (c.images || []).forEach((u) => urlsToDl.add(u)));
-    let dlCount = 0;
+    let dlCount = 0,failed=0;
     for (const u of urlsToDl) {
       dlCount++;
       const ext = /\.gif(\?|$)/i.test(u) ? "gif" : /\.webp(\?|$)/i.test(u) ? "webp" : /\.png(\?|$)/i.test(u) ? "png" : "jpg";
-      await downloadUrl(u, `B站字幕/评论图片/${cleanFile(pageMeta.platform, 12)}_${dlCount}.${ext}`).catch(() => {});
+      await downloadUrl(u, `B站字幕/评论图片/${cleanFile(pageMeta.platform, 12)}_${dlCount}.${ext}`).catch(() => {failed++});
     }
 
     if (saveEmojisCb.checked && emojiAssets.size > 0) {
       for (const [name, u] of emojiAssets.entries()) {
         const ext = /\.gif(\?|$)/i.test(u) ? "gif" : /\.webp(\?|$)/i.test(u) ? "webp" : "png";
-        await downloadUrl(u, `B站字幕/评论表情/${pageMeta.platform}_${cleanFile(name, 20)}.${ext}`).catch(() => {});
+        await downloadUrl(u, `B站字幕/评论表情/${pageMeta.platform}_${cleanFile(name, 20)}.${ext}`).catch(() => {failed++});
       }
     }
 
-    statusText.textContent = `已导出 ${rows.length} 条评论${dlCount ? ` + ${dlCount} 张图` : ""} -> ${fullPath}`;
+    statusText.textContent = `已导出 ${rows.length} 条评论 · ${savedPath}${failed?" · "+failed+" 个附件待核对":""}`;
   }
 
   tabMainBtn.addEventListener("click", () => {
@@ -1434,5 +889,12 @@
     });
   });
 
-  exportBtn.addEventListener("click", exportComments);
+  exportBtn.addEventListener("click",async()=>{
+    exportBtn.disabled=true;
+    try{$("archiveCurrentMsg").textContent="";await exportComments()}
+    catch(e){
+      BowlDownloads.report($("archiveCurrentMsg"),e);
+      SBDiag.warn("下载",e.renamed?"评论文件名或目录被更改，请查看浏览器下载记录":"评论导出未完成，请查看下载记录");
+    }finally{exportBtn.disabled=false}
+  });
 })();

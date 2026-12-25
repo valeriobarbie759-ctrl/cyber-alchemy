@@ -15,6 +15,8 @@ local_asr/com.subbatch.sensevoice.json
 # Generated build artifacts
 src/images/logo/*.png
 src/bili/subtitles.js
+src/timeline-sample.js
+local_asr/弹幕对照.html
 
 # User data / Obsidian vaults / backups
 .obsidian/

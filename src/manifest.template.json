@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "都到碗里来 · 字幕、图文与评论归档",
-  "version": "3.0.0",
+  "version": "3.7.1",
   "description": "收集 B 站、抖音、小红书的字幕、图文与评论。支持本地 SenseVoice 转写、评论查漏补缺和 Obsidian 归档。",
   "icons": {
     "16": "images/logo/logo-16.png",
@@ -22,6 +22,7 @@
     "activeTab",
     "tabs",
     "storage",
+    "alarms",
     "scripting",
     "cookies",
     "downloads",

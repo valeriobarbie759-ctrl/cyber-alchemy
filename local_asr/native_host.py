@@ -82,14 +82,35 @@ def main():
     msg = read_message()
     if msg is None:
         return
+    if msg.get("action") in ("watchLibrary","watchAppend","upgradeDiscussion"):
+        try:
+            from pulse_store import handle
+            send_message(handle(msg))
+        except Exception as exc:
+            send_message({"ok":False,"error":"评论监测服务异常（"+type(exc).__name__+"）"})
+        return
+    if msg.get("action") in {"board","desktop","enqueue","cancel","retry","home"}:
+        try:
+            from task_center import dispatch
+            send_message(dispatch(msg))
+        except Exception as exc:
+            send_message({"ok":False,"error":"本机任务中心异常（"+type(exc).__name__+"）"})
+        return
     if msg.get("action") == "vaultStatus":
         try:
             from archive_vault import VAULT
-            paths = [VAULT / name for name in ("评论区", "图文笔记", "视频字幕", "附件图片")]
-            ready = all(p.is_dir() and not p.is_junction() and not p.is_symlink() for p in paths)
-            send_message({"ok": ready, "vault": VAULT.name})
+            ready = VAULT.is_dir() and not VAULT.is_junction() and not VAULT.is_symlink()
+            send_message({"ok": ready, "vault": VAULT.name, "package": True})
         except Exception:
             send_message({"ok": False})
+        return
+    if msg.get("action") in ("package", "exportFile"):
+        try:
+            from work_package import package, export_file
+            result = package(msg["item"]) if msg["action"] == "package" else export_file(msg)
+            send_message(result)
+        except Exception as exc:
+            send_message({"ok": False, "error": "本地写入失败，请检查目录和权限（"+type(exc).__name__+"）"})
         return
     if msg.get("action") == "archive":
         try:

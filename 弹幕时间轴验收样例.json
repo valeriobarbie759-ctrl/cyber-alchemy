@@ -1,0 +1,142 @@
+{
+  "title": "深蹲练习 · 两个机位的对照（虚构示例）",
+  "description": "离线验收样例，内容与编号均虚构。示例为内部对照格式，不代表平台接口。",
+  "workId": "work:bilibili:BV1234567890-P2",
+  "mediaVersion": "cut-1",
+  "tracks": {
+    "original": [
+      [
+        1000,
+        3200,
+        "这段拍的是正面。"
+      ],
+      [
+        3200,
+        4800,
+        "接下来换到侧面。"
+      ],
+      [
+        6000,
+        7900,
+        "看看蓝色鞋带。"
+      ],
+      [
+        7600,
+        9000,
+        "再放慢一点。"
+      ]
+    ],
+    "revised": [
+      [
+        1000,
+        4800,
+        "这段拍的是正面，接下来换到侧面。"
+      ],
+      [
+        6000,
+        9000,
+        "看看蓝色鞋带，再放慢一点。"
+      ]
+    ]
+  },
+  "cases": [
+    {
+      "id": "d1",
+      "atMs": 1000,
+      "text": "这个角度清楚",
+      "expected": {
+        "original": "1",
+        "revised": "1"
+      }
+    },
+    {
+      "id": "d2",
+      "atMs": 3199,
+      "text": "来了",
+      "expected": {
+        "original": "1",
+        "revised": "1"
+      }
+    },
+    {
+      "id": "d3",
+      "atMs": 3200,
+      "text": "侧面！",
+      "expected": {
+        "original": "2",
+        "revised": "1"
+      }
+    },
+    {
+      "id": "d3",
+      "atMs": 3200,
+      "text": "侧面！",
+      "expected": {
+        "original": "重复",
+        "revised": "重复"
+      }
+    },
+    {
+      "id": "d4",
+      "atMs": 3200,
+      "text": "侧面！",
+      "expected": {
+        "original": "2",
+        "revised": "1"
+      }
+    },
+    {
+      "id": "d5",
+      "atMs": 5000,
+      "text": "等一下",
+      "expected": {
+        "original": "空档",
+        "revised": "空档"
+      }
+    },
+    {
+      "id": "d6",
+      "atMs": 7650,
+      "text": "蓝色鞋带",
+      "expected": {
+        "original": "重叠",
+        "revised": "2"
+      }
+    },
+    {
+      "id": "d7",
+      "atMs": 9000,
+      "text": "回放一下",
+      "expected": {
+        "original": "空档",
+        "revised": "空档"
+      }
+    },
+    {
+      "id": "d8",
+      "atMs": 3500,
+      "text": "另一个分 P",
+      "workId": "work:bilibili:BV1234567890-P1",
+      "expected": {
+        "original": "其他来源",
+        "revised": "其他来源"
+      }
+    },
+    {
+      "id": "d9",
+      "atMs": 3800,
+      "text": "重新剪辑版",
+      "mediaVersion": "cut-2",
+      "expected": {
+        "original": "其他来源",
+        "revised": "其他来源"
+      }
+    }
+  ],
+  "note": {
+    "workId": "work:bilibili:BV1234567890-P2",
+    "mediaVersion": "cut-1",
+    "atMs": 3500,
+    "text": "我的批注跟随原始播放位置，不依赖第几句字幕。"
+  }
+}

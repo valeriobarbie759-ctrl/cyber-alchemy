@@ -256,7 +256,7 @@ tbody tr:hover { background: #fafafa; }
 /* 模式切换栏 */
 .tab-bar {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3,minmax(0,1fr));
   gap: 4px;
   background: #e9ecf1;
   padding: 3px;
@@ -517,3 +517,44 @@ summary{cursor:pointer}.prefs summary,#auditSummary{padding:3px 0;color:#215c58;
 .cmt-user,.cmt-reply-to{color:#17625f}
 button:focus-visible,summary:focus-visible{outline:2px solid #108377;outline-offset:2px}
 @media(max-width:360px){.app{padding:6px;gap:6px}.card:not(.table-card):not(.cmt-list-card){padding:8px}.add-card .row,.archiveOptions,.cmt-ctrl-card .row{flex-wrap:wrap}.add-card input{min-width:87px}.sourceHead span{display:none}.btn{padding-inline:7px}.btn-lg{font-size:12px}}
+
+.topbar{flex-wrap:wrap;row-gap:4px}
+#biliLogin{display:block;max-width:12em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#biliAccount{overflow-wrap:anywhere}
+
+.bundleHeader{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:#155e54}.bundleHeader span,#openWork{font-size:11px;color:#39736b}.archiveOptions #bundleLimit{width:auto;flex:1;min-width:88px}.export-card #archiveScope{width:100%}.export-card{overflow-y:auto;max-height:51vh}.progress-fill{transition:width .15s}
+
+#boardView{min-height:0}
+#boardJobs{display:grid;gap:9px}
+.taskCard{padding:12px;background:white;border:1px solid #dce7e4;border-radius:12px;overflow-wrap:anywhere}
+.taskCard .row,.taskDetail{font-size:12px;color:#526b68;line-height:1.6}
+.taskCard strong,.taskCard a{color:#11685c}
+.taskCard.partial strong,.taskCard.failed strong{color:#a84c17}
+.taskCard h4{font-size:14px;line-height:1.5;margin:5px 0}
+.taskCard progress{width:100%;height:10px;accent-color:#087467}
+.taskCard a,.taskCard button{display:inline-block;margin-top:8px;font-size:12px}
+
+.workActions{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:7px}
+.workActions .btn{min-width:0;width:100%;padding-inline:4px}
+.workActions #cancelBundle{grid-column:1/-1}
+.workActions:has(#cancelBundle:not(.hidden)){grid-template-columns:minmax(0,1fr) auto}
+.workActions:has(#cancelBundle:not(.hidden)) #exportTableBtn{display:none}
+.workActions:has(#cancelBundle:not(.hidden)) #cancelBundle{grid-column:auto;width:auto;padding-inline:14px;height:35px}
+
+#discussionTools,#pulse{background:#fff;border:1px solid #ccded8;border-radius:12px;padding:11px;flex:none;font-size:12px;line-height:1.6}
+#discussionTools summary,#pulse summary{cursor:pointer;color:#145951;font-size:13px;font-weight:650}
+#pulseSummary{font-size:11px;font-weight:500;color:#506861;float:right}
+#pulse .row,#pulse label{display:flex;gap:7px;margin:9px 0;align-items:center}
+#pulse select{flex:1;min-width:0;font-size:12px;height:30px}
+#pulse [hidden]{display:none}
+#pulseStatus{white-space:pre-line;color:#32685e;overflow-wrap:anywhere}
+#pulseList{max-height:365px;overflow:auto}
+#pulseList article{border-top:1px solid #dce9e5;margin-top:9px;padding-top:8px}
+#pulseList strong{color:#172e2d;display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#pulseList .alert{color:#a64d19}
+#pulseList .series{display:flex;align-items:flex-end;height:28px;gap:3px;margin:4px 0}
+#pulseList .series i{background:#378b79;flex:1;max-width:17px;border-radius:3px 3px 0 0}
+#pulseList .row{justify-content:space-between}
+#pulseList a{color:#146a60}
+
+#pulseList button{flex-shrink:0}#pulseList .hint{white-space:pre-line}

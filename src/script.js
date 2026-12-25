@@ -1,4 +1,6 @@
 import * as Bili from "./bili/sources.js"
+import {snapshot} from "./bili/danmaku.js"
+window.SBDanmaku = snapshot;
 // 都到碗里来 (SenseVoice 本地极速版) - 简洁版侧边栏逻辑
 
 (() => {
@@ -38,10 +40,10 @@ import * as Bili from "./bili/sources.js"
   };
 
   let videos = [];
-  window.SBWorks = () => videos.map(v=>({
+  window.BowlWorks = () => videos.map(v=>({
     platform:v.platform,bvid:v.bvid,page:v.page,title:v.title,author:v.author,
     sourceUrl:v.sourceUrl, contentType:v.contentType,description:v.description,tags:v.tags,
-    comments:v.comments,photos:v.photos,date:v.publishDate?fmtDate(v.publishDate):"",
+    cid:v.cid,replyTotal:v.replyTotal,cover:v.cover,srt:v.srtContent,transcriptSource:v.isTranscribed?'SenseVoice':'平台字幕',comments:v.comments,photos:v.photos,date:v.publishDate?fmtDate(v.publishDate):"",
     subtitle:isReady(v) && v.contentType!=="image" ? formatBody(v,"txt") : ""
   }));
   let toastTimer = null;
@@ -205,7 +207,7 @@ import * as Bili from "./bili/sources.js"
     const ext = els.formatSelect.value;
     const sample = { author: "UP主", title: "视频标题", publishDate: Math.floor(new Date("2026-01-21").getTime() / 1000) };
     const name = buildFileName(sample, ext);
-    const folder = cleanName(els.subFolderInput.value.trim(), 40);
+    const folder = exportFolder();
     els.filenamePreview.textContent =
       els.exportModeSelect.value === "zip"
         ? `都到碗里来.zip → ${name}`
@@ -277,24 +279,20 @@ import * as Bili from "./bili/sources.js"
 
   function prependMeta(text, v, fmt) {
     const fields = getMetaFields();
-    if (!fields.length && !$("includeCommentsCb").checked) return text;
+    if (!fields.length) return text;
     const rows = [];
     for (const f of fields) {
       if (f === "title" && v.title) rows.push(`视频标题：${v.title}`);
       if (f === "author" && v.author) rows.push(`视频作者：${v.author}`);
       if (f === "publishDate" && v.publishDate) rows.push(`发布日期：${fmtDate(v.publishDate)}`);
-      if (f === "link" && v.bvid) rows.push(`视频链接：https://www.bilibili.com/video/${v.bvid}${v.page > 1 ? `?p=${v.page}` : ""}`);
+      if (f === "link" && v.platform!=="bilibili") rows.push("作品链接："+v.sourceUrl.split("?")[0]);
+      else if (f === "link" && v.bvid) rows.push(`视频链接：https://www.bilibili.com/video/${v.bvid}${v.page > 1 ? `?p=${v.page}` : ""}`);
       if (f === "tags" && v.tags?.length) rows.push(`视频标签：${v.tags.map((t) => `#${t}`).join(" ")}`);
       if (f === "description" && v.description) rows.push(`视频简介：${String(v.description).trim()}`);
     }
     let out = text;
     if (rows.length) {
       out = rows.join("\n") + (fmt === "md" ? "\n\n---\n\n" : "\n\n---\n正文内容\n---\n\n") + out;
-    }
-    const incComments = document.getElementById("includeCommentsCb")?.checked;
-    if (incComments && Array.isArray(v.comments) && v.comments.length) {
-      const cText = v.comments.filter(c=>!SBRows.plainMention(c.replace(/^[^：]{1,50}：/,""))).map((c, idx) => (idx + 1) + ". " + c).join("\n");
-      out += (fmt === "md" ? "\n\n---\n\n## 评论区\n\n" : "\n\n---\n评论区\n---\n") + cText;
     }
     return out;
   }
@@ -305,6 +303,10 @@ import * as Bili from "./bili/sources.js"
   }
 
   function renderTable() {
+    const scope=$("archiveScope"),before=scope.value
+    scope.replaceChildren(new Option("全部作品（"+videos.length+"）","all"),...videos.map((v,i)=>new Option((i+1)+". "+v.title,v.bvid+":"+v.page)))
+    scope.classList.toggle("hidden",videos.length<2)
+    if([...scope.options].some(o=>o.value===before))scope.value=before
     els.totalCount.textContent = String(videos.length);
     els.doneCount.textContent = String(videos.filter(isReady).length);
     const noSubCount = videos.filter((v) => v.contentType!=="image" && v.status === "none").length;
@@ -399,6 +401,8 @@ import * as Bili from "./bili/sources.js"
     videos.push({
       platform: item.platform || "bilibili",
       sourceUrl: item.url || "",
+      replyTotal:item.replyTotal||0,
+      cover:item.cover || "",
       photos:item.photos || [],
       expectedDuration:item.expectedDuration||0,
       mediaUrls: Array.isArray(item.mediaUrls) ? item.mediaUrls : [],
@@ -571,6 +575,7 @@ import * as Bili from "./bili/sources.js"
             photos: isImagePost ? Array.from(activeRoot.querySelectorAll(plat==="xiaohongshu"
               ? ".note-container .swiper-slide img, .note-container .note-slider-img, .note-container .img-container img"
               : '.swiper-slide img, [data-e2e="detail-photo"] img')).map(img=>img.currentSrc || img.src).filter(u=>/^https?:/.test(u)) : [],
+            cover:!isImagePost?bestVideo?.poster||'':'',
             id: itemId,
             expectedDuration:Number.isFinite(bestVideo?.duration)?bestVideo.duration:0,
             url: pageUrl,
@@ -727,19 +732,19 @@ import * as Bili from "./bili/sources.js"
   }
 
   // ---------- 批量获取字幕 ----------
-  async function handleBatchFetch() {
-    if (!videos.length) return toast("请先添加视频", "err");
+  async function handleBatchFetch(selection=videos) {
+    if (!selection.length) return toast("请先添加视频", "err");
     if(els.addBtn.disabled)return toast("请等待添加完成");
     els.batchGetSubtitleBtn.disabled=els.addBtn.disabled=els.clearTableBtn.disabled=els.videoTableBody.inert=true;
     let ok = 0, noSub = 0;
     try {
-      for (let i = 0; i < videos.length; i++) {
-        const v = videos[i];
+      for (let i = 0; i < selection.length; i++) {
+        const v = selection[i];
         if (isReady(v)) { ok++; continue; }
         if (v.platform && v.platform !== "bilibili") { v.status = "none"; noSub++; continue; }
         v.status = "loading";
         renderTable();
-        showProgress((i / videos.length) * 100, `获取字幕 (${i + 1}/${videos.length})：${v.title.slice(0, 16)}`);
+        showProgress((i / selection.length) * 100, `获取字幕 (${i + 1}/${selection.length})：${v.title.slice(0, 16)}`);
         try {
           await Bili.prepare(v);
           ok++;
@@ -763,9 +768,9 @@ import * as Bili from "./bili/sources.js"
   let transcribing=false, stopRequested=false;
   const stopQueue=$("stopQueue");
   stopQueue.onclick=()=>{stopRequested=true;stopQueue.disabled=true;stopQueue.textContent="正在停止…";};
-  async function handleTranscribe() {
+  async function handleTranscribe(selection=videos) {
     if (transcribing || els.batchGetSubtitleBtn.disabled || els.addBtn.disabled) return toast("请等待当前任务结束");
-    const targets = videos.filter(v=>v.contentType!=="image" && ["none","idle","error"].includes(v.status));
+    const targets = selection.filter(v=>v.contentType!=="image" && ["none","idle","error","blocked"].includes(v.status));
     if (!targets.length) return toast("没有需要转写的视频");
 
     transcribing=true;
@@ -852,6 +857,36 @@ import * as Bili from "./bili/sources.js"
   }
 
   // ---------- 导出（默认直出单个 TXT） ----------
+  window.SBPrepare=async(cancelled,report,scope)=>{
+    if(transcribing||els.addBtn.disabled||els.batchGetSubtitleBtn.disabled)throw Error("请等待当前任务结束")
+    if(!videos.length && !els.urlInput.value.trim() && els.urlTypeSelect.value==="auto"){
+      const [tab]=await chrome.tabs.query({active:true,currentWindow:true})
+      if(!tab?.url||!["video","douyin_video","xhs_video"].includes(detectType(tab.url)))throw Error("请打开具体作品或添加链接")
+      els.urlInput.value=tab.url
+    }
+    if(!videos.length)await handleAdd()
+    if(stopRequested && !videos.length)throw Error("已停止")
+    if(!videos.length)throw Error("请先添加作品或填写作品链接")
+    if(cancelled())return
+    const selected=videos.filter(v=>!scope||scope==="all"||scope===v.bvid+":"+v.page)
+    if(selected.some(v=>v.platform==="bilibili"&&!isReady(v))){
+      report("正在读取平台字幕")
+      await handleBatchFetch(selected)
+    }
+  }
+  window.SBPackageMedia=async(item,cancelled)=>{
+    const v=videos.find(v=>v.platform===item.platform && (item.platform==="bilibili"?v.bvid+"-P"+v.page:v.bvid)===item.id)
+    if(!v)throw Error("未匹配作品")
+    if(v.platform==="bilibili"){
+      await Bili.resolve(v)
+      const result=await chrome.runtime.sendMessage({action:"packageMedia",bvid:v.bvid,cid:v.cid})
+      if(!result?.urls?.length)throw Error("无可用音轨")
+      return {video:item.saveVideo?result.video:[],audio:result.urls,duration:result.duration}
+    }
+    const urls=v.mediaUrls?.length?v.mediaUrls:await BowlMedia.resolve(v,cancelled)
+    return {video:urls.filter(u=>BowlMedia.media(v.platform,u)),duration:v.expectedDuration}
+  }
+
   function ensureUnique(name, used) {
     if (!used.has(name)) { used.add(name); return name; }
     const dot = name.lastIndexOf(".");
@@ -864,38 +899,21 @@ import * as Bili from "./bili/sources.js"
     return u;
   }
 
-  function blobToDataUrl(blob) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ""));
-      reader.onerror = () => reject(new Error("读取文件内容失败"));
-      reader.readAsDataURL(blob);
-    });
+  function exportFolder(){
+    const value=els.subFolderInput.value.trim();
+    return value?cleanName(value,40):"";
   }
 
-  async function downloadBlob(blob, filename) {
-    const safePath = String(filename || "subtitle.txt")
-      .replace(/\\/g, "/")
-      .replace(/^\/+/, "")
-      .replace(/[：:*?"<>|]/g, "_");
-    // 使用 data URL 而非 blob URL，避免 Chrome/其他插件把文件名改成 UUID 乱码
-    const url = await blobToDataUrl(blob);
-    return new Promise((resolve, reject) => {
-      chrome.downloads.download({ url, filename: safePath, conflictAction: "uniquify", saveAs: false }, (id) => {
-        if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
-        else if (!id) reject(new Error("下载创建失败"));
-        else resolve(id);
-      });
-    });
-  }
+  const downloadBlob=BowlDownloads.download;
 
   async function handleExport() {
+    $("sourceNote").textContent="";
     const ready = videos.filter(isReady);
     if (!ready.length) return toast("没有可导出的字幕", "err");
 
     const fmt = els.formatSelect.value;
     const mode = els.exportModeSelect.value;
-    const folder = cleanName(els.subFolderInput.value.trim(), 40);
+    const folder = exportFolder();
     const sorted = sortForExport(ready);
     const used = new Set();
     const mime =
@@ -920,17 +938,20 @@ import * as Bili from "./bili/sources.js"
         files.forEach((f) => zip.file(f.fileName, f.body));
         const blob = await zip.generateAsync({ type: "blob" });
         const zName = folder ? `${folder}/都到碗里来_${fmtDate(Date.now() / 1000)}.zip` : `都到碗里来_${fmtDate(Date.now() / 1000)}.zip`;
-        await downloadBlob(blob, zName);
-        toast(`已导出 ZIP（${files.length} 个文件）`, "ok");
+        const saved=await downloadBlob(blob, zName);
+        toast(`已保存 ${saved}（${files.length} 个文件）`, "ok");
       } else {
+        let actual;
         for (const f of files) {
-          await downloadBlob(new Blob([f.body], { type: mime }), folder ? `${folder}/${f.fileName}` : f.fileName);
+          actual=await downloadBlob(new Blob([f.body], { type: mime }), folder ? `${folder}/${f.fileName}` : f.fileName);
           if (files.length > 1) await sleep(100);
         }
-        toast(files.length === 1 ? `已导出：${files[0].fileName}` : `已逐个导出 ${files.length} 个 ${fmt.toUpperCase()} 文件`, "ok");
+        toast(files.length === 1 ? `已导出：${actual}` : `已逐个导出 ${files.length} 个 ${fmt.toUpperCase()} 文件`, "ok");
       }
       showProgress(100, `导出完成（${files.length} 个）`);
     } catch (e) {
+      BowlDownloads.report($("sourceNote"),e);
+      SBDiag.warn("下载",e.renamed?"文件名或子目录被更改，请核对浏览器下载记录":"未确认导出完成，请查看下载记录");
       toast(e.message || "导出失败", "err");
     } finally {
       els.exportTableBtn.disabled = false;
@@ -949,6 +970,44 @@ import * as Bili from "./bili/sources.js"
     const ok = await checkAsrStatus();
     toast(ok ? "本地 SenseVoice 转写服务运行中" : "转写服务待启动（点转写会自动尝试拉起，或先注册一次）", ok ? "ok" : "");
   });
+
+  // Check the browser session without copying login credentials.
+  let loginCheck=0,loginTimer
+  async function checkBiliLogin(){
+    const seq=++loginCheck,button=$("biliLogin")
+    let label="B站 · 未知",detail="登录状态检测失败，点击重试。其他功能仍可使用。",level="warn"
+    try{
+      const response=await fetch("https://api.bilibili.com/x/web-interface/nav",{
+        credentials:"include",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)
+      })
+      if(!response.ok)throw Error()
+      const {code,data}=await response.json()
+      if(code===0 && data?.isLogin===true){
+        const name=String(data.uname||"已登录").trim()
+        label="B站 · "+name
+        detail="Cookie 有效 · "+name+(Number.isSafeInteger(data.mid)?"（UID "+data.mid+"）":"")+"。会员与充电作品权限按单个作品核对。"
+        level="ok"
+      }else if(code===-101 || (code===0 && data?.isLogin===false)){
+        label="B站 · 未登录"
+        detail="当前配置未登录 B 站或 Cookie 已失效，请在同一浏览器配置中登录后刷新。"
+      }else throw Error()
+    }catch{
+      if(seq===loginCheck)SBDiag.warn("B站登录","登录接口暂时无法确认状态，其他任务仍可继续。")
+    }
+    if(seq!==loginCheck)return
+    button.textContent=label
+    button.className="pill pill-"+level
+    button.title=detail+" 点击刷新"
+    $("biliAccount").textContent=detail
+  }
+  $("biliLogin").onclick=checkBiliLogin
+  chrome.cookies.onChanged.addListener(({cookie})=>{
+    if(cookie.name!=="SESSDATA"||!/(^|\.)bilibili\.com$/i.test(cookie.domain))return
+    ++loginCheck
+    clearTimeout(loginTimer)
+    loginTimer=setTimeout(checkBiliLogin,600)
+  })
+  checkBiliLogin()
 
   $("cookieClearBtn").onclick=async()=>{
     await chrome.storage.local.remove("bilibiliCookie");
@@ -975,8 +1034,8 @@ import * as Bili from "./bili/sources.js"
     Bili.resetHistory();
   });
   els.addBtn.addEventListener("click", handleAdd);
-  els.batchGetSubtitleBtn.addEventListener("click", handleBatchFetch);
-  els.transcribeAudioBtn.addEventListener("click", handleTranscribe);
+  els.batchGetSubtitleBtn.addEventListener("click", ()=>handleBatchFetch());
+  els.transcribeAudioBtn.addEventListener("click", ()=>handleTranscribe());
   els.clearTableBtn.addEventListener("click", () => {
     videos = [];
     Bili.resetHistory();
